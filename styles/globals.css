@@ -1,0 +1,78 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 222.2 84% 4.9%;
+    --foreground: 210 40% 98%;
+    --foreground-rgb: 255, 255, 255;
+    --background-start-rgb: 13, 17, 23;
+    --background-end-rgb: 8, 11, 14;
+  }
+
+  body {
+    @apply bg-dark-200 text-gray-100 antialiased;
+    color: rgb(var(--foreground-rgb));
+    background: linear-gradient(
+        to bottom,
+        rgb(var(--background-start-rgb)),
+        rgb(var(--background-end-rgb))
+      )
+      fixed;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    @apply bg-dark-200/80 backdrop-blur-sm border border-gray-800/30 rounded-lg shadow-lg;
+  }
+
+  .glass-input {
+    @apply bg-dark-300/50 backdrop-blur-sm border border-gray-800/30 rounded-md px-4 py-2 text-white focus:outline-none focus:ring-1 focus:ring-primary-500;
+  }
+
+  .btn {
+    @apply px-6 py-2.5 rounded-xl font-medium transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-primary-600 hover:bg-primary-700 text-white focus:ring-primary-500;
+  }
+
+  .btn-outline {
+    @apply px-4 py-2 border border-gray-700 rounded-md hover:bg-dark-300 transition-colors;
+  }
+
+  .glow-text {
+    text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+  }
+  
+  .glow-text-primary {
+    text-shadow: 0 0 10px rgba(79, 70, 229, 0.7);
+  }
+}
+
+/* Split pane styles */
+.split-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.gutter {
+  background-color: rgba(31, 41, 55, 0.5);
+  transition: background-color 0.2s;
+}
+
+.gutter:hover {
+  background-color: rgba(79, 70, 229, 0.3);
+}
+
+.gutter.gutter-vertical {
+  cursor: row-resize;
+}
+
+.gutter.gutter-horizontal {
+  cursor: col-resize;
+} 
