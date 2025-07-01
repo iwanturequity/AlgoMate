@@ -2,8 +2,17 @@ import { User as SupabaseUser } from '@supabase/supabase-js';
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
 
+export interface Profile {
+  id: string;
+  email?: string;
+  display_name?: string;
+  avatar_url?: string;
+  updated_at?: string;
+}
+
 export interface User extends SupabaseUser {
-  // Add any additional user properties here
+  display_name?: string;
+  avatar_url?: string;
 }
 
 export interface Room {

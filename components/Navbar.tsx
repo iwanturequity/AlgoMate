@@ -49,7 +49,7 @@ export default function Navbar() {
                 className="flex items-center gap-2 px-3 py-1.5 rounded-md hover:bg-dark-300 transition-colors"
               >
                 <div className="w-8 h-8 rounded-full bg-primary-600/20 flex items-center justify-center text-primary-500 font-bold">
-                  {user.display_name?.[0] || user.email?.[0] || 'U'}
+                  {user.display_name?.[0] || (user.email && user.email[0]) || 'U'}
                 </div>
                 <ChevronDown className={`h-4 w-4 transition-transform ${isMenuOpen ? 'rotate-180' : ''}`} />
               </button>
@@ -57,7 +57,7 @@ export default function Navbar() {
               {isMenuOpen && (
                 <div className="absolute right-0 mt-2 w-48 glass-panel py-2">
                   <div className="px-4 py-2 border-b border-gray-800/30">
-                    <p className="font-medium">{user.display_name || user.email?.split('@')[0] || 'User'}</p>
+                    <p className="font-medium">{user.display_name || (user.email && user.email.split('@')[0]) || 'User'}</p>
                     <p className="text-sm text-gray-400 truncate">{user.email}</p>
                   </div>
                   

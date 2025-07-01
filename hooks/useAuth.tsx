@@ -28,8 +28,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         
         if (currentUser) {
           setUser({
-            id: currentUser.id,
-            email: currentUser.email,
+            ...currentUser,
             display_name: currentUser.user_metadata?.name as string || 'User',
             avatar_url: currentUser.user_metadata?.avatar_url as string,
           });
@@ -48,8 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' && session?.user) {
         setUser({
-          id: session.user.id,
-          email: session.user.email,
+          ...session.user,
           display_name: session.user.user_metadata?.name as string || 'User',
           avatar_url: session.user.user_metadata?.avatar_url as string,
         });
