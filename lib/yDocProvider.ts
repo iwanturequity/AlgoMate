@@ -108,8 +108,15 @@ export function createSharedDocument(
   // Track connection status
   let connectionStatus: 'connecting' | 'connected' | 'disconnected' = 'connecting';
   
+  // Use memoization to prevent recreating channel unnecessarily
+  const channelId = `room-${roomId}-stable`;
+  
+  // Set up connection retry mechanism
+  let reconnectAttempt = 0;
+  const MAX_RECONNECT_ATTEMPTS = 5;
+  
   // Create a Supabase Realtime channel for document updates
-  const channel = supabase.channel(`room-${roomId}`, {
+  const channel = supabase.channel(channelId, {
     config: {
       broadcast: { self: false },
       presence: { key: 'user-presence' },
@@ -128,18 +135,40 @@ export function createSharedDocument(
     }
   });
 
-  // Subscribe to document state changes
+  // Handle updates more efficiently by debouncing the broadcast
+  let pendingUpdates: Uint8Array[] = [];
+  let broadcastTimeout: any = null;
+
+  const broadcastUpdates = () => {
+    if (pendingUpdates.length === 0 || connectionStatus !== 'connected') return;
+    
+    // Merge all pending updates into one
+    const mergedUpdate = Y.mergeUpdates(pendingUpdates);
+    pendingUpdates = [];
+    
+    // Send the merged update to other clients
+    channel.send({
+      type: 'broadcast',
+      event: 'doc-update',
+      payload: {
+        update: Array.from(mergedUpdate),
+      },
+    });
+  };
+
+  // Subscribe to document state changes with debouncing
   ydoc.on('update', (update: Uint8Array) => {
-    // Only broadcast if connected
+    // Only queue if connected
     if (connectionStatus === 'connected') {
-      // Broadcast updates to other clients
-      channel.send({
-        type: 'broadcast',
-        event: 'doc-update',
-        payload: {
-          update: Array.from(update),
-        },
-      });
+      pendingUpdates.push(update);
+      
+      // Clear existing timeout
+      if (broadcastTimeout) {
+        clearTimeout(broadcastTimeout);
+      }
+      
+      // Schedule broadcast in 50ms (debounce)
+      broadcastTimeout = setTimeout(broadcastUpdates, 50);
     }
   });
 
@@ -186,10 +215,12 @@ export function createSharedDocument(
             
             // Manually notify listeners about the update
             // We use a custom event to avoid triggering the broadcast again
-            const event = new CustomEvent('awareness-updated', {
-              detail: { clientId, state }
-            });
-            document.dispatchEvent(event);
+            if (typeof document !== 'undefined') {
+              const event = new CustomEvent('awareness-updated', {
+                detail: { clientId, state }
+              });
+              document.dispatchEvent(event);
+            }
           }
         });
       }
@@ -211,7 +242,7 @@ export function createSharedDocument(
         
         // Manually notify listeners about the removal
         // We use a custom event to avoid triggering the broadcast again
-        if (removed.length > 0) {
+        if (removed.length > 0 && typeof document !== 'undefined') {
           const event = new CustomEvent('awareness-removed', {
             detail: { removed }
           });
@@ -240,11 +271,24 @@ export function createSharedDocument(
   channel.on('system', { event: 'disconnect' }, () => {
     console.log('Disconnected from Supabase Realtime');
     connectionStatus = 'disconnected';
+    
+    // Dispatch event to notify about the disconnection
+    if (typeof document !== 'undefined') {
+      const event = new CustomEvent('connection-status-change');
+      document.dispatchEvent(event);
+    }
   });
   
   channel.on('system', { event: 'connected' }, () => {
     console.log('Connected to Supabase Realtime');
     connectionStatus = 'connected';
+    reconnectAttempt = 0;
+    
+    // Dispatch event to notify about the connection
+    if (typeof document !== 'undefined') {
+      const event = new CustomEvent('connection-status-change');
+      document.dispatchEvent(event);
+    }
   });
 
   // Subscribe to the channel
@@ -252,34 +296,79 @@ export function createSharedDocument(
     if (status === 'SUBSCRIBED') {
       console.log(`Subscribed to room-${roomId}`);
       connectionStatus = 'connected';
+      reconnectAttempt = 0;
+      
+      // Dispatch event to notify about the connection
+      if (typeof document !== 'undefined') {
+        const event = new CustomEvent('connection-status-change');
+        document.dispatchEvent(event);
+      }
     } else if (status === 'CHANNEL_ERROR') {
       console.error(`Error subscribing to room-${roomId}`);
       connectionStatus = 'disconnected';
+      
+      // Dispatch event to notify about the disconnection
+      if (typeof document !== 'undefined') {
+        const event = new CustomEvent('connection-status-change');
+        document.dispatchEvent(event);
+      }
     } else if (status === 'TIMED_OUT') {
       console.error(`Subscription to room-${roomId} timed out`);
       connectionStatus = 'disconnected';
+      
+      // Dispatch event to notify about the disconnection
+      if (typeof document !== 'undefined') {
+        const event = new CustomEvent('connection-status-change');
+        document.dispatchEvent(event);
+      }
     }
   });
 
   // Get or create text instance that will be used for the code editor
   const yText = ydoc.getText(documentName);
   
-  // Function to reconnect
+  // Function to reconnect with exponential backoff
   const reconnect = async () => {
     try {
-      console.log('Attempting to reconnect...');
+      console.log(`Attempting to reconnect (attempt ${reconnectAttempt + 1}/${MAX_RECONNECT_ATTEMPTS})...`);
       
       // Unsubscribe from the current channel
       await channel.unsubscribe();
+      
+      // Before resubscribing, check the auth status
+      try {
+        // Try to refresh the session if needed
+        const { data } = await supabase.auth.getSession();
+        if (!data.session) {
+          const { error } = await supabase.auth.refreshSession();
+          if (error) {
+            console.error('Failed to refresh session before reconnecting:', error);
+            throw new Error('Authentication error');
+          }
+        }
+      } catch (authError) {
+        console.error('Auth error during reconnection:', authError);
+        throw new Error('Authentication error');
+      }
       
       // Subscribe again
       await channel.subscribe();
       
       console.log('Reconnected successfully');
       connectionStatus = 'connected';
+      reconnectAttempt = 0;
     } catch (error) {
       console.error('Failed to reconnect:', error);
       connectionStatus = 'disconnected';
+      
+      // Increment reconnect attempt counter
+      reconnectAttempt++;
+      
+      if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
+        console.error('Max reconnect attempts reached');
+        throw new Error('Max reconnect attempts reached');
+      }
+      
       throw error;
     }
   };
@@ -288,16 +377,22 @@ export function createSharedDocument(
   const disconnect = () => {
     try {
       console.log('Disconnecting from room', roomId);
+      
+      // Clear any pending broadcasts
+      if (broadcastTimeout) {
+        clearTimeout(broadcastTimeout);
+        broadcastTimeout = null;
+      }
+      
+      // Unsubscribe from the channel
       channel.unsubscribe();
+      
+      // Clean up
+      pendingUpdates = [];
+      connectionStatus = 'disconnected';
     } catch (error) {
       console.error('Error disconnecting:', error);
     }
-  };
-  
-  // Create a custom event to notify about connection status changes
-  const dispatchStatusChange = () => {
-    const event = new CustomEvent('connection-status-change');
-    document.dispatchEvent(event);
   };
   
   // Return the document and functions to interact with it
@@ -334,15 +429,26 @@ export function setupMonacoCollaboration(
   // Create the Monaco binding
   if (MonacoBinding) {
     // Create the binding between Monaco and Y.js
-    const binding = new MonacoBinding(
-      yText,
-      editor.getModel(),
-      new Set([editor]),
-      awareness
-    );
-    
-    // Store the binding in the collaboration object
-    collaboration.binding = binding;
+    try {
+      // Ensure the editor has a valid model before creating the binding
+      const editorModel = editor.getModel();
+      if (!editorModel) {
+        console.error('Editor has no model, cannot create binding');
+        return collaboration;
+      }
+      
+      const binding = new MonacoBinding(
+        yText,
+        editorModel,
+        new Set([editor]),
+        awareness
+      );
+      
+      // Store the binding in the collaboration object
+      collaboration.binding = binding;
+    } catch (error) {
+      console.error('Error creating Monaco binding:', error);
+    }
   }
   
   // Set up awareness (cursor presence)

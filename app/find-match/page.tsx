@@ -7,7 +7,6 @@ import { Loader2 } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabaseClient';
-import { joinMatchQueue, cancelMatchQueue } from '@/lib/matchmaker';
 import LoadingSpinner from '@/components/LoadingSpinner';
 import { findMatch, joinMatchmakingQueue, leaveMatchmakingQueue } from '@/lib/matchmaker';
 

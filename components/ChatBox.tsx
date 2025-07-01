@@ -83,8 +83,13 @@ const ChatBox = ({ roomId, user }: ChatBoxProps) => {
     };
 
     const setupRealtimeSubscription = () => {
-      // Create a channel for this room's messages
-      const channel = supabase.channel(`room-${roomId}-messages`, {
+      // Clean up any existing subscription
+      if (channelRef.current) {
+        channelRef.current.unsubscribe();
+      }
+
+      // Create a channel with a stable name to prevent reconnection loops
+      const channel = supabase.channel(`room-${roomId}-messages-stable`, {
         config: {
           broadcast: { self: false },
         },
@@ -191,7 +196,7 @@ const ChatBox = ({ roomId, user }: ChatBoxProps) => {
       await channelRef.current.unsubscribe();
       
       // Create a new channel
-      const channel = supabase.channel(`room-${roomId}-messages`, {
+      const channel = supabase.channel(`room-${roomId}-messages-stable`, {
         config: {
           broadcast: { self: false },
         },
@@ -343,7 +348,7 @@ const ChatBox = ({ roomId, user }: ChatBoxProps) => {
             }`}
             disabled={connectionStatus !== 'connected'}
           >
-            Send
+            <Send className="h-4 w-4" />
           </button>
         </div>
         {error && (

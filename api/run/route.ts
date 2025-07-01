@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { executeCode } from '@/lib/piston';
-import { CodeExecution } from '@/types/index';
+import { CodeExecution, CodeExecutionResult } from '@/types/index';
 
 // Direct API call to the Piston API since we're having issues with the executeCode function
 async function directPistonCall(data: CodeExecution) {
@@ -68,42 +68,49 @@ export async function POST(request: Request) {
     
     if (!data.code || !data.language) {
       return NextResponse.json(
-        { error: 'Code and language are required' },
+        { 
+          stdout: '',
+          stderr: 'Code and language are required',
+          output: 'Code and language are required',
+          code: 400,
+          signal: null
+        },
         { status: 400 }
       );
     }
     
+    console.log(`API: Executing ${data.language} code, length: ${data.code.length} chars`);
+    
     try {
-      // First try with our executeCode function
+      // Execute the code using our piston library
       const result = await executeCode(data);
       return NextResponse.json(result);
     } catch (error) {
-      console.log('executeCode failed, trying direct API call:', error);
+      console.error('Code execution error:', error);
       
-      // If that fails, try a direct API call
-      try {
-        const directResult = await directPistonCall(data);
-        return NextResponse.json(directResult);
-      } catch (directError) {
-        console.error('Both execution methods failed:', directError);
-        return NextResponse.json(
-          { 
-            output: '',
-            error: `Code execution failed: ${directError instanceof Error ? directError.message : String(directError)}` 
-          },
-          { status: 500 }
-        );
-      }
+      // Format the error as a CodeExecutionResult
+      const errorResult: CodeExecutionResult = {
+        stdout: '',
+        stderr: error instanceof Error ? error.message : String(error),
+        output: error instanceof Error ? error.message : String(error),
+        code: 1,
+        signal: null
+      };
+      
+      return NextResponse.json(errorResult, { status: 500 });
     }
   } catch (error) {
-    console.error('Error executing code:', error);
+    console.error('API request error:', error);
     
-    return NextResponse.json(
-      { 
-        output: '',
-        error: error instanceof Error ? error.message : 'Unknown execution error' 
-      },
-      { status: 500 }
-    );
+    // Format the error as a CodeExecutionResult
+    const errorResult: CodeExecutionResult = {
+      stdout: '',
+      stderr: error instanceof Error ? error.message : 'Unknown error processing request',
+      output: error instanceof Error ? error.message : 'Unknown error processing request',
+      code: 1, 
+      signal: null
+    };
+    
+    return NextResponse.json(errorResult, { status: 500 });
   }
 } 

@@ -11,6 +11,31 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
+    detectSessionInUrl: true,
+    flowType: 'pkce',
+    storage: {
+      getItem: (key) => {
+        if (typeof window === 'undefined') return null;
+        const value = localStorage.getItem(key);
+        try {
+          // Check if it's a valid JSON string
+          JSON.parse(value || '');
+          return value;
+        } catch (e) {
+          // If it's not valid JSON, clear it
+          localStorage.removeItem(key);
+          return null;
+        }
+      },
+      setItem: (key, value) => {
+        if (typeof window === 'undefined') return;
+        localStorage.setItem(key, value);
+      },
+      removeItem: (key) => {
+        if (typeof window === 'undefined') return;
+        localStorage.removeItem(key);
+      }
+    }
   },
   realtime: {
     params: {
@@ -25,7 +50,22 @@ export async function getCurrentUser() {
     const { data: { session }, error } = await supabase.auth.getSession();
     
     if (error) {
-      throw error;
+      console.error('Session error:', error);
+      // Try to refresh the session if there's an error
+      try {
+        const { data: refreshData, error: refreshError } = await supabase.auth.refreshSession();
+        if (refreshError) {
+          console.error('Failed to refresh session:', refreshError);
+          return null;
+        }
+        if (!refreshData.session?.user) {
+          return null;
+        }
+        return refreshData.session.user;
+      } catch (refreshErr) {
+        console.error('Error refreshing session:', refreshErr);
+        return null;
+      }
     }
     
     if (!session?.user) {

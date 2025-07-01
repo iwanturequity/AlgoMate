@@ -1,7 +1,7 @@
 import { CodeExecution, CodeExecutionResult } from '@/types/index';
 
 const PISTON_API_URL = process.env.PISTON_API_URL || 'https://emkc.org/api/v2/piston/execute';
-const EXECUTION_TIMEOUT = 5000; // 5 seconds timeout
+const EXECUTION_TIMEOUT = 8000; // 8 seconds timeout
 
 // Map internal language names to Piston API language names
 const languageMap: Record<string, string> = {
@@ -10,11 +10,39 @@ const languageMap: Record<string, string> = {
   python: 'python3',
   java: 'java',
   cpp: 'cpp',
+  c: 'c',
   go: 'go',
   rust: 'rust',
   csharp: 'csharp',
   php: 'php',
-  ruby: 'ruby'
+  ruby: 'ruby',
+  kotlin: 'kotlin',
+  swift: 'swift'
+};
+
+// Map file extensions for different languages
+const fileExtensionMap: Record<string, string> = {
+  javascript: 'js',
+  nodejs: 'js',
+  typescript: 'ts',
+  python: 'py',
+  python3: 'py',
+  java: 'java',
+  cpp: 'cpp',
+  c: 'c',
+  go: 'go',
+  rust: 'rs',
+  csharp: 'cs',
+  php: 'php',
+  ruby: 'rb',
+  kotlin: 'kt',
+  swift: 'swift'
+};
+
+// Map main file names for specific languages
+const mainFileMap: Record<string, string> = {
+  java: 'Main.java',
+  kotlin: 'Main.kt'
 };
 
 /**
@@ -29,26 +57,14 @@ export async function executeCode(
 
     console.log(`Executing ${language} code using ${mappedLanguage} runtime`);
 
+    // Determine file name based on language
+    const extension = fileExtensionMap[language] || fileExtensionMap[mappedLanguage] || language;
+    const fileName = mainFileMap[language] || mainFileMap[mappedLanguage] || `code.${extension}`;
+
     // Create a timeout promise
     const timeoutPromise = new Promise<CodeExecutionResult>((_resolve, reject) => {
       setTimeout(() => reject(new Error('Execution timed out')), EXECUTION_TIMEOUT);
     });
-
-    // Get runtime version information
-    const runtimesPromise = fetch(`${PISTON_API_URL.replace('/execute', '/runtimes')}`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-    });
-
-    try {
-      const runtimesResponse = await runtimesPromise;
-      const runtimes = await runtimesResponse.json();
-      console.log('Available runtimes:', runtimes);
-    } catch (error) {
-      console.warn('Could not fetch available runtimes:', error);
-    }
 
     // Create the API call promise
     const fetchPromise = fetch(PISTON_API_URL, {
@@ -60,13 +76,13 @@ export async function executeCode(
         language: mappedLanguage,
         version: '0', // Use version 0 instead of * to avoid version compatibility issues
         files: [{
-          name: language === 'java' ? 'Main.java' : `code.${language}`,
+          name: fileName,
           content: code
         }],
         stdin,
         args: [],
         compile_timeout: 10000, // 10s compile timeout
-        run_timeout: 3000,      // 3s run timeout
+        run_timeout: 5000,      // 5s run timeout
       })
     });
 
@@ -83,6 +99,7 @@ export async function executeCode(
     }
 
     const result = await response.json();
+    console.log('Piston API response:', result);
 
     // Handle Piston API response format
     if (result.error) {
@@ -95,13 +112,23 @@ export async function executeCode(
       };
     }
 
+    // Combine compile and run output
+    const compileStderr = result.compile?.stderr || '';
+    const runStdout = result.run?.stdout || '';
+    const runStderr = result.run?.stderr || '';
+    
+    // For compiled languages, show compile errors first
+    const output = compileStderr 
+      ? compileStderr 
+      : (runStdout || runStderr);
+
     // Format result to match our interface
     return {
-      stdout: result.run.stdout || '',
-      stderr: result.run.stderr || (result.compile && result.compile.stderr ? result.compile.stderr : ''),
-      output: result.run.stdout || result.run.stderr || '',
-      code: result.run.code || 0,
-      signal: result.run.signal || null
+      stdout: runStdout,
+      stderr: compileStderr || runStderr,
+      output: output,
+      code: result.run?.code || 0,
+      signal: result.run?.signal || null
     };
   } catch (error) {
     console.error('Code execution error:', error);

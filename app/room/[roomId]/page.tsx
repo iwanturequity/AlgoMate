@@ -15,6 +15,7 @@ import { executeCode } from '@/lib/piston';
 import CodeEditor from '@/components/CodeEditor';
 import ChatBox from '@/components/ChatBox';
 import QuestionPanel from '@/components/QuestionPanel';
+import CodeTerminal from '@/components/CodeTerminal';
 
 // Import components dynamically to avoid SSR issues with browser-only components
 const RunCodeButton = dynamic(() => import('@/components/RunCodeButton'), { ssr: false });
@@ -112,6 +113,13 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   const hasSetupCompleted = useRef(false);
   const hasSetFallbackQuestion = useRef(false);
 
+  // Store stable references to props that shouldn't change identity
+  const stableRoomIdRef = useRef(roomId);
+  
+  useEffect(() => {
+    stableRoomIdRef.current = roomId;
+  }, [roomId]);
+
   // Start timer when component mounts
   useEffect(() => {
     const timerInterval = setInterval(() => {
@@ -141,8 +149,13 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   const handleResizeMove = (e: MouseEvent) => {
     if (!isResizing) return;
     
-    const delta = resizeStartY.current - e.clientY;
-    const newHeight = Math.max(100, Math.min(500, startConsoleHeight.current + delta));
+    const editorContainer = document.querySelector('.CodeMirror') as HTMLElement;
+    if (!editorContainer) return;
+    
+    // Calculate new height based on mouse position
+    const delta = e.clientY - resizeStartY.current;
+    // Invert delta because we're resizing the bottom terminal (up means smaller terminal)
+    const newHeight = Math.max(100, Math.min(500, startConsoleHeight.current - delta));
     setConsoleHeight(newHeight);
   };
   
@@ -163,7 +176,19 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   }, []);
 
   const handleRunCode = (result: CodeExecutionResult) => {
-    setConsoleOutput(result);
+    console.log('Code execution result:', result);
+    
+    // Format the result if needed
+    const formattedResult: CodeExecutionResult = {
+      stdout: result.stdout || '',
+      stderr: result.stderr || '',
+      output: result.output || result.stdout || result.stderr || 'No output',
+      code: result.code,
+      signal: result.signal
+    };
+    
+    // Update the console output
+    setConsoleOutput(formattedResult);
     setIsRunning(false);
   };
   
@@ -174,20 +199,22 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
 
   // Memoize the code editor props to prevent re-renders
   const codeEditorProps = useMemo(() => ({
-    roomId,
+    roomId: stableRoomIdRef.current,
     language: selectedLanguage,
     code: currentCode,
     starterCode,
     currentUser: user as User,
     onChange: handleCodeChange,
     executionResult: consoleOutput
-  }), [roomId, selectedLanguage, currentCode, starterCode, user, handleCodeChange, consoleOutput]);
+  }), [selectedLanguage, currentCode, starterCode, user, handleCodeChange, consoleOutput]);
 
   const runCode = async () => {
     setIsRunning(true);
     setConsoleOutput(undefined);
     
     try {
+      console.log(`Running code in ${selectedLanguage} language`);
+      
       // Call the API route that uses the Piston API
       const response = await fetch('/api/run/route', {
         method: 'POST',
@@ -201,19 +228,30 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
       });
       
       if (!response.ok) {
+        const errorText = await response.text();
+        console.error(`API error (${response.status}): ${errorText}`);
         throw new Error(`Error ${response.status}: ${response.statusText}`);
       }
       
       const result = await response.json();
       handleRunCode(result);
     } catch (error) {
-      setConsoleOutput({
+      console.error('Error running code:', error);
+      
+      // Create a formatted error result
+      const errorResult: CodeExecutionResult = {
         stdout: '',
-        stderr: error instanceof Error ? error.message : 'Failed to execute code. Please try again.',
-        output: error instanceof Error ? error.message : 'Failed to execute code. Please try again.',
+        stderr: error instanceof Error 
+          ? error.message 
+          : 'Failed to execute code. Please try again.',
+        output: error instanceof Error 
+          ? error.message 
+          : 'Failed to execute code. Please try again.',
         code: 1,
         signal: null
-      });
+      };
+      
+      setConsoleOutput(errorResult);
       setIsRunning(false);
     }
   };
@@ -679,14 +717,14 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   };
 
   // Make sure CodeEditor uses dynamic import to avoid SSR issues
-  const CodeEditorWithNoSSR = dynamic(() => import('@/components/CodeEditor'), { 
+  const CodeEditorWithNoSSR = useMemo(() => dynamic(() => import('@/components/CodeEditor'), { 
     ssr: false,
     loading: () => (
       <div className="flex items-center justify-center h-full">
         <LoadingSpinner size="md" />
       </div>
     )
-  });
+  }), []); // Memoize the dynamic import to avoid recreation
 
   // Handle loading state
   if (authLoading || loading || !user) {
@@ -840,8 +878,27 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
             />
           </div>
           
-          <div className="flex-1 overflow-hidden">
-            <CodeEditorWithNoSSR {...codeEditorProps} />
+          <div className="flex flex-col flex-1 overflow-hidden">
+            {/* Editor */}
+            <div className="flex-1 overflow-hidden" style={{ minHeight: "300px", position: "relative" }}>
+              <CodeEditorWithNoSSR {...codeEditorProps} />
+            </div>
+            
+            {/* Resizable handle */}
+            <div 
+              className="h-2 bg-gray-800 hover:bg-gray-700 cursor-ns-resize flex items-center justify-center"
+              onMouseDown={handleResizeStart}
+            >
+              <div className="w-20 h-1 bg-gray-700 rounded-full"></div>
+            </div>
+            
+            {/* Terminal */}
+            <CodeTerminal 
+              result={consoleOutput}
+              isRunning={isRunning}
+              height={consoleHeight}
+              onClear={() => setConsoleOutput(undefined)}
+            />
           </div>
         </div>
       </div>
