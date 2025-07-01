@@ -5,6 +5,7 @@ import type { Database } from '../types/supabase';
 // For development purposes, if they're missing, we'll use these defaults
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://tffnnalzzcdecnifnfve.supabase.co';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRmZm5uYWx6emNkZWNuaWZuZnZlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTExOTEwMzgsImV4cCI6MjA2Njc2NzAzOH0.KkMyQmqQIlkkOsOSMwwAMzGiIM7WIkqJafiJ9oa7Dkw';
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000');
 
 // Create Supabase client
 export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
@@ -84,7 +85,7 @@ export async function signInWithMagicLink(email: string) {
     const { error } = await supabase.auth.signInWithOtp({ 
       email,
       options: {
-        emailRedirectTo: typeof window !== 'undefined' ? `${window.location.origin}/auth/callback` : undefined,
+        emailRedirectTo: `${siteUrl}/auth/callback`,
       } 
     });
     
