@@ -7,7 +7,7 @@ import Navbar from '@/components/Navbar';
 import LoadingSpinner from '@/components/LoadingSpinner';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabaseClient';
-import { CodeExecutionResult, Question, Room, LanguageString, User } from '@/types/index';
+import { CodeExecutionResult, Question, Room, LanguageString, User, Profile } from '@/types/index';
 import { ArrowLeft, MessageCircle, Play, Clock, Check, X, ChevronDown, ChevronUp, Maximize2, Minimize2, RefreshCw, Loader2, Video, VideoOff } from 'lucide-react';
 import Link from 'next/link';
 import { getRandomQuestion } from '@/lib/matchmaker';
@@ -17,6 +17,8 @@ import ChatBox from '@/components/ChatBox';
 import QuestionPanel from '@/components/QuestionPanel';
 import CodeTerminal from '@/components/CodeTerminal';
 import VideoCall from '@/components/VideoCall';
+import { User as SupabaseUser } from '@supabase/supabase-js';
+import { Room as SupabaseRoom, Profile as SupabaseProfile } from '@/types/supabase';
 
 // Import components dynamically to avoid SSR issues with browser-only components
 const RunCodeButton = dynamic(() => import('@/components/RunCodeButton'), { ssr: false });
@@ -83,6 +85,15 @@ const languageOptions = [
   { label: 'TypeScript', value: 'typescript' },
 ];
 
+// Add type for id parameter
+const generateRoomId = (id: string): string => {
+  return `algomate-room-${id}`;
+};
+
+interface RoomData extends Room {
+  profiles?: Profile;
+}
+
 export default function RoomPage({ params }: { params: { roomId: string } }) {
   const roomId = params.roomId;
   const searchParams = useSearchParams();
@@ -103,9 +114,9 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   const [isResizing, setIsResizing] = useState(false);
   const resizeStartY = useRef(0);
   const startConsoleHeight = useRef(0);
-  const [timer, setTimer] = useState(0); // Timer in seconds
-  const [roomData, setRoomData] = useState<Room | null>(null);
-  const [partnerName, setPartnerName] = useState<string>('');
+  const [timer, setTimer] = useState(45 * 60); // 45 minutes in seconds
+  const [roomData, setRoomData] = useState<RoomData | null>(null);
+  const [partnerName, setPartnerName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [participants, setParticipants] = useState<string[]>([]);
   const [reconnecting, setReconnecting] = useState(false);
@@ -135,7 +146,7 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   // Start timer when component mounts
   useEffect(() => {
     const timerInterval = setInterval(() => {
-      setTimer(prev => prev + 1);
+      setTimer(prev => prev - 1);
     }, 1000);
     
     return () => clearInterval(timerInterval);
@@ -383,86 +394,96 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   // Load room data and check if user is allowed to access it
   const fetchRoomData = async (): Promise<boolean> => {
     try {
+      if (!user) {
+        console.error('No user found');
+        return false;
+      }
+
+      // Try to join the room using the new join_room function
+      const { data: joinResult, error: joinError } = await supabase
+        .rpc('join_room', {
+          p_room_id: roomId,
+          p_user_id: user.id
+        });
+
+      if (joinError) {
+        console.error('Error joining room:', joinError);
+        setError(joinError.message);
+        return false;
+      }
+
+      if (!joinResult.success) {
+        console.error('Failed to join room:', joinResult.error);
+        setError(joinResult.error || 'Failed to join room');
+        return false;
+      }
+
       // Get room data
       const { data: rooms, error: roomError } = await supabase
         .from('rooms')
-        .select('*')
-        .eq('id', roomId);
-      
+        .select(`
+          *,
+          profiles!rooms_created_by_fkey (
+            id,
+            display_name,
+            email,
+            avatar_url
+          )
+        `)
+        .eq('id', roomId)
+        .single();
+
       if (roomError) {
         console.error('Error fetching room:', roomError);
+        setError('Error fetching room details');
         return false;
       }
-      
-      // Check if we got any rooms
-      if (!rooms || rooms.length === 0) {
+
+      if (!rooms) {
         console.error('No room found with ID:', roomId);
+        setError('Room not found');
         return false;
       }
-      
-      const room = rooms[0]; // Get the first room
-      setRoomData(room);
-      
-      // Check if the current user is already part of this room
-      const isHost = user?.id === room.host_user_id;
-      const isParticipant = room.participants && room.participants.includes(user?.id);
-      
-      if (isHost || isParticipant) {
-        // User is already authorized to access this room
-        console.log('User is authorized to access this room');
-        
-        // Get the other participants' info
-        if (room.participants && room.participants.length > 0) {
-          const otherParticipants = room.participants.filter((id: string) => id !== user?.id);
-          
-          if (otherParticipants.length > 0) {
-            try {
-              const { data: profiles } = await supabase
-                .from('profiles')
-                .select('id, display_name, email')
-                .in('id', otherParticipants);
-                
-              if (profiles && profiles.length > 0) {
-                // Set partner name from the first other participant
-                setPartnerName(profiles[0].display_name || profiles[0].email || 'Partner');
-              }
-            } catch (userError) {
-              console.error('Error fetching partner info:', userError);
-              // Non-critical error, continue without partner name
+
+      setRoomData(rooms);
+
+      // Get the other participants' info
+      if (rooms.participants && rooms.participants.length > 0) {
+        const otherParticipants = rooms.participants.filter((id: string) => id !== user.id);
+
+        if (otherParticipants.length > 0) {
+          try {
+            const { data: profiles } = await supabase
+              .from('profiles')
+              .select('id, display_name, email, avatar_url')
+              .in('id', otherParticipants);
+
+            if (profiles && profiles.length > 0) {
+              setPartnerName(profiles[0].display_name || profiles[0].email || 'Partner');
             }
+          } catch (userError) {
+            console.error('Error fetching partner info:', userError);
+            // Non-critical error, continue without partner name
           }
         }
-        
-        return true;
-      } else if (user) {
-        // User is not part of this room yet, but we found the room - add them to participants
-        console.log('Adding user to room participants');
-        
-        // Update the room to add this user to participants
-        const updatedParticipants = room.participants ? [...room.participants, user.id] : [room.host_user_id, user.id];
-        
-        const { error: updateError } = await supabase
-          .from('rooms')
-          .update({ 
-            participants: updatedParticipants 
-          })
-          .eq('id', roomId);
-        
-        if (updateError) {
-          console.error('Error joining room:', updateError);
-          return false;
-        }
-        
-        // Fetch updated room data
-        return await fetchRoomData();
-      } else {
-        // User is not authorized to access this room
-        console.log('User not authorized to access this room');
-        router.push('/dashboard');
-        return false;
       }
+
+      // Update user presence
+      try {
+        await supabase
+          .rpc('update_user_presence', {
+            p_user_id: user.id,
+            p_room_id: roomId
+          });
+      } catch (presenceError) {
+        console.error('Error updating presence:', presenceError);
+        // Non-critical error, continue
+      }
+
+      return true;
     } catch (error) {
-      console.error('Error fetching room data:', error);
+      console.error('Error in fetchRoomData:', error);
+      setError('An unexpected error occurred');
       return false;
     }
   };
@@ -913,12 +934,17 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
             </div>
           </div>
           
-          {/* Right side - empty or additional controls */}
+          {/* Right side - Partner info and status */}
           <div className="flex items-center justify-end space-x-4 w-1/4">
             {partnerName && (
-              <span className="text-gray-400 text-sm">
-                with {partnerName}
-              </span>
+              <div className="flex items-center space-x-2">
+                <span className="text-gray-400 text-sm">
+                  with {partnerName}
+                </span>
+                <div className={`w-2 h-2 rounded-full ${
+                  reconnecting ? 'bg-yellow-500 animate-pulse' : 'bg-green-500'
+                }`} />
+              </div>
             )}
           </div>
         </div>
@@ -934,11 +960,6 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
               userEmail={user?.email || "guest@example.com"} 
               isOpen={showVideoCall} 
             />
-            <div className="flex justify-center pb-2">
-              <p className="text-xs text-gray-400">
-                Note: Video calls use Jitsi Meet and may require camera/microphone permissions
-              </p>
-            </div>
           </div>
         </div>
       )}

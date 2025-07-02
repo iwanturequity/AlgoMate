@@ -138,4 +138,32 @@ export interface Database {
       [_ in never]: never
     }
   }
-} 
+}
+
+export type Room = {
+  id: string;
+  created_by: string;
+  created_at: string;
+  participants: string[];
+  is_active: boolean;
+  question_id?: string;
+  language?: string;
+};
+
+export type Profile = {
+  id: string;
+  display_name?: string;
+  email?: string;
+  avatar_url?: string;
+};
+
+export type UserPresence = {
+  user_id: string;
+  room_id: string;
+  last_active: string;
+};
+
+export type MatchQueue = {
+  user_id: string;
+  joined_at: string;
+}; 

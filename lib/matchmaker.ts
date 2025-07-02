@@ -110,7 +110,7 @@ export async function leaveMatchmakingQueue(userId: string) {
 }
 
 /**
- * Finds a match for the current user
+ * Finds a match for the current user using the server-side function
  * @param userId The ID of the user looking for a match
  * @returns A promise that resolves with the match data or null if no match is found
  */
@@ -118,81 +118,28 @@ export async function findMatch(userId: string) {
   try {
     console.log(`Finding match for user ${userId}`);
     
-    // Try to use the server-side function first (more reliable)
-    const { data: serverMatchResult, error: serverMatchError } = await supabase
+    // Use the server-side function to find a match
+    const { data: matchResult, error: matchError } = await supabase
       .rpc('find_match_for_user', { user_id_param: userId });
     
-    if (!serverMatchError && serverMatchResult && serverMatchResult.success) {
-      console.log(`Found match using server function: Room ID ${serverMatchResult.room_id}`);
-      return {
-        roomId: serverMatchResult.room_id,
-        matchedUserId: serverMatchResult.matched_user_id,
-      };
-    }
-    
-    if (serverMatchError) {
-      console.warn('Server-side matching failed, falling back to client-side logic:', serverMatchError);
-    } else if (serverMatchResult && !serverMatchResult.success) {
-      console.log('Server match unsuccessful:', serverMatchResult.reason);
-      if (serverMatchResult.reason !== 'no_match_found') {
-        console.warn('Server match failed with reason:', serverMatchResult.reason, serverMatchResult.message);
-      }
-    }
-    
-    // Fall back to the client-side implementation
-    console.log('Using fallback client-side matchmaking');
-    
-    // Get all users in the queue except the current user
-    const { data: queueData, error: queueError } = await supabase
-      .from('match_queue')
-      .select('*')
-      .neq('user_id', userId)
-      .order('joined_at', { ascending: true })
-      .limit(1);
-    
-    if (queueError) {
-      console.error('Error finding match:', queueError);
-      throw queueError;
-    }
-    
-    // If there's no one else in the queue, return null
-    if (!queueData || queueData.length === 0) {
-      console.log('No match found');
+    if (matchError) {
+      console.error('Error finding match:', matchError);
       return null;
     }
     
-    // Get the matched user
-    const matchedUser = queueData[0];
-    console.log(`Found match: ${matchedUser.user_id}`);
-    
-    // Generate a room ID
-    const roomId = generateRoomId();
-    
-    // Create a new room
-    const { error: roomError } = await supabase
-      .from('rooms')
-      .insert({
-        id: roomId,
-        host_user_id: userId,
-        created_at: new Date().toISOString(),
-        participants: [userId, matchedUser.user_id],
-        is_active: true,
-      });
-    
-    if (roomError) {
-      console.error('Error creating room:', roomError);
-      throw roomError;
+    if (!matchResult.success) {
+      if (matchResult.reason === 'no_match_found') {
+        console.log('No match found');
+        return null;
+      }
+      console.warn('Match finding failed:', matchResult.reason, matchResult.message);
+      return null;
     }
     
-    // Remove both users from the queue
-    await Promise.all([
-      leaveMatchmakingQueue(userId),
-      leaveMatchmakingQueue(matchedUser.user_id),
-    ]);
-    
+    console.log(`Found match: Room ID ${matchResult.room_id}`);
     return {
-      roomId,
-      matchedUserId: matchedUser.user_id,
+      roomId: matchResult.room_id,
+      matchedUserId: matchResult.matched_user_id,
     };
   } catch (error) {
     console.error('Error finding match:', error);

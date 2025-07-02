@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { Loader2, AlertCircle, HelpCircle, Video, RefreshCw } from 'lucide-react';
 
 interface VideoCallProps {
   roomId: string;
@@ -17,261 +18,281 @@ const VideoCall: React.FC<VideoCallProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'error' | 'closed'>('connecting');
-  
+  const [showHelp, setShowHelp] = useState(false);
+  const [connectionAttempts, setConnectionAttempts] = useState(0);
+  const maxRetries = 3;
+
   // Use secure default Jitsi URL and ensure it's HTTPS for production
   const jitsiUrl = process.env.NEXT_PUBLIC_JITSI_URL || 'https://meet.jit.si';
   // Sanitize room ID to avoid issues with special characters
   const sanitizedRoomId = roomId.replace(/[^a-zA-Z0-9]/g, '');
   const jitsiRoomName = `algomate-room-${sanitizedRoomId}`;
   const jitsiSrc = `${jitsiUrl}/${jitsiRoomName}`;
-  
+
   // Check for browser compatibility
   const [browserSupported, setBrowserSupported] = useState(true);
-  
-  useEffect(() => {
-    // Check if browser supports required features for video calls
-    const checkBrowserSupport = () => {
-      const isWebRTCSupported = 
-        navigator.mediaDevices && 
-        typeof navigator.mediaDevices.getUserMedia === 'function' && 
-        typeof window.RTCPeerConnection === 'function';
+
+  // Track analytics event
+  const trackEvent = useCallback((eventName: string, properties?: Record<string, any>) => {
+    try {
+      // This is a placeholder for your analytics implementation
+      // Replace with your actual analytics tracking code
+      console.log(`[Analytics] ${eventName}`, properties);
       
-      if (!isWebRTCSupported) {
+      // Example implementation for common analytics libraries:
+      // if (window.gtag) window.gtag('event', eventName, properties);
+      // if (window.mixpanel) window.mixpanel.track(eventName, properties);
+      // if (window.amplitude) window.amplitude.getInstance().logEvent(eventName, properties);
+    } catch (e) {
+      console.error('Error tracking event:', e);
+    }
+  }, []);
+
+  // Check browser support for WebRTC
+  useEffect(() => {
+    const checkBrowserSupport = () => {
+      try {
+        const isWebRTCSupported = 
+          navigator.mediaDevices && 
+          typeof navigator.mediaDevices.getUserMedia === 'function' && 
+          typeof window.RTCPeerConnection === 'function';
+
+        if (!isWebRTCSupported) {
+          setBrowserSupported(false);
+          setError("Your browser doesn't fully support video calls. Please use Chrome, Firefox, or Edge.");
+          trackEvent('video_call_browser_unsupported', { browser: navigator.userAgent });
+          return false;
+        }
+        
+        return true;
+      } catch (err) {
+        console.error('Error checking browser support:', err);
         setBrowserSupported(false);
-        setError("Your browser doesn't fully support video calls. Please use Chrome, Firefox, or Edge.");
+        setError("Unable to verify video call compatibility. Please use Chrome, Firefox, or Edge.");
+        trackEvent('video_call_browser_check_error', { error: String(err) });
         return false;
       }
-      
-      return true;
     };
-    
+
     if (isOpen) {
       const supported = checkBrowserSupport();
+      if (supported) {
+        trackEvent('video_call_opened', { roomId: sanitizedRoomId });
+      }
+      
       if (!supported) {
         setIsLoading(false);
         setConnectionStatus('error');
       }
+    } else {
+      // Track when call is closed
+      if (connectionStatus === 'connected') {
+        trackEvent('video_call_closed', { roomId: sanitizedRoomId });
+      }
     }
-  }, [isOpen]);
-
-  // Handle message events from Jitsi iframe
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      // Only process messages we expect from Jitsi
-      if (event.data && event.data.type) {
-        switch (event.data.type) {
-          case 'video-conference-joined':
-            setConnectionStatus('connected');
-            setIsLoading(false);
-            break;
-          case 'video-conference-left':
-            setConnectionStatus('closed');
-            break;
-          case 'error':
-            setConnectionStatus('error');
-            setError(event.data.message || "Error in video call");
-            setIsLoading(false);
-            break;
-        }
+    
+    // Cleanup when component unmounts
+    return () => {
+      if (connectionStatus === 'connected') {
+        trackEvent('video_call_component_unmounted', { roomId: sanitizedRoomId });
       }
     };
-    
-    if (isOpen) {
-      window.addEventListener('message', handleMessage);
+  }, [isOpen, connectionStatus, sanitizedRoomId, trackEvent]);
+
+  // Handle iframe loading and errors
+  useEffect(() => {
+    if (!isOpen) {
+      setConnectionStatus('closed');
+      return;
+    }
+
+    setConnectionStatus('connecting');
+    setIsLoading(true);
+    setError(null);
+
+    // Add event listeners for iframe load and error
+    const iframe = iframeRef.current;
+    if (iframe) {
+      const handleLoad = () => {
+        setIsLoading(false);
+        setConnectionStatus('connected');
+        setConnectionAttempts(0); // Reset attempts on successful connection
+        trackEvent('video_call_connected', { roomId: sanitizedRoomId });
+      };
+
+      const handleError = () => {
+        setIsLoading(false);
+        setConnectionStatus('error');
+        setError('Failed to load video call interface');
+        trackEvent('video_call_error', { 
+          roomId: sanitizedRoomId, 
+          attempt: connectionAttempts + 1,
+          error: 'iframe_load_error'
+        });
+      };
+
+      iframe.addEventListener('load', handleLoad);
+      iframe.addEventListener('error', handleError);
+
+      // Set a timeout to detect if connection is taking too long
+      const timeoutId = setTimeout(() => {
+        if (connectionStatus === 'connecting') {
+          setError('Connection is taking longer than expected. Please check your internet connection.');
+          trackEvent('video_call_timeout', { roomId: sanitizedRoomId });
+        }
+      }, 10000); // 10 seconds timeout
+
+      return () => {
+        iframe.removeEventListener('load', handleLoad);
+        iframe.removeEventListener('error', handleError);
+        clearTimeout(timeoutId);
+      };
+    }
+  }, [isOpen, connectionAttempts, connectionStatus, sanitizedRoomId, trackEvent]);
+
+  // Handle retry logic
+  const handleRetry = useCallback(() => {
+    if (connectionAttempts >= maxRetries) {
+      setError(`Failed after ${maxRetries} attempts. Please try opening in a new tab.`);
+      trackEvent('video_call_max_retries_reached', { roomId: sanitizedRoomId });
+      return;
     }
     
-    return () => {
-      window.removeEventListener('message', handleMessage);
-    };
-  }, [isOpen]);
-
-  // Construct URL with user info if available
-  useEffect(() => {
-    if (!browserSupported || !iframeRef.current || !isOpen) return;
-    
+    setConnectionAttempts(prev => prev + 1);
     setIsLoading(true);
     setConnectionStatus('connecting');
     setError(null);
     
-    try {
-      // Create API options for Jitsi
-      const domain = jitsiUrl.replace(/^https?:\/\//, '');
-      const options = {
-        roomName: jitsiRoomName,
-        width: '100%',
-        height: '100%',
-        parentNode: iframeRef.current,
-        userInfo: {
-          displayName: userName,
-          email: userEmail || undefined
-        },
-        configOverwrite: {
-          prejoinPageEnabled: false,
-          startWithAudioMuted: true,
-          startWithVideoMuted: false,
-          disableDeepLinking: true,
-          disableInviteFunctions: true
-        },
-        interfaceConfigOverwrite: {
-          TOOLBAR_BUTTONS: [
-            'microphone', 'camera', 'fullscreen',
-            'fodeviceselection', 'hangup', 'profile', 'settings'
-          ],
-          SHOW_JITSI_WATERMARK: false,
-          SHOW_WATERMARK_FOR_GUESTS: false,
-          SHOW_BRAND_WATERMARK: false,
-          MOBILE_APP_PROMO: false,
-        }
-      };
-      
-      // Set iframe src with params
-      const params = new URLSearchParams();
-      if (userName) params.append('userInfo.displayName', userName);
-      if (userEmail) params.append('userInfo.email', userEmail);
-      
-      const finalSrc = `${jitsiSrc}${params.toString() ? '?' + params.toString() : ''}`;
-      iframeRef.current.src = finalSrc;
-      
-      // Add load event listener
-      const handleLoad = () => {
-        setIsLoading(false);
-        // Note: We'll rely on the message event for actual connection status
-      };
-      
-      const handleError = () => {
-        setError("Failed to load video call. Please check your internet connection and try again.");
-        setIsLoading(false);
-        setConnectionStatus('error');
-      };
-      
-      iframeRef.current.addEventListener('load', handleLoad);
-      iframeRef.current.addEventListener('error', handleError);
-      
-      // Set a timeout to detect if the connection is taking too long
-      const timeoutId = setTimeout(() => {
-        if (connectionStatus === 'connecting') {
-          setError("Connection is taking longer than expected. Please check your internet connection.");
-        }
-      }, 15000);
-      
-      return () => {
-        if (iframeRef.current) {
-          iframeRef.current.removeEventListener('load', handleLoad);
-          iframeRef.current.removeEventListener('error', handleError);
-        }
-        clearTimeout(timeoutId);
-      };
-    } catch (err) {
-      console.error("Error setting up video call:", err);
-      setError("Failed to set up video call. Please refresh and try again.");
-      setIsLoading(false);
-      setConnectionStatus('error');
+    trackEvent('video_call_retry', { 
+      roomId: sanitizedRoomId, 
+      attempt: connectionAttempts + 1 
+    });
+    
+    // Force iframe to reload
+    if (iframeRef.current) {
+      iframeRef.current.src = `${jitsiSrc}?retry=${Date.now()}`;
     }
-  }, [isOpen, jitsiSrc, userName, userEmail, browserSupported, connectionStatus, jitsiRoomName]);
+  }, [connectionAttempts, maxRetries, jitsiSrc, sanitizedRoomId, trackEvent]);
 
-  // Reset iframe when closed
-  useEffect(() => {
-    if (!isOpen && iframeRef.current) {
-      iframeRef.current.src = '';
-      setIsLoading(false);
-      setError(null);
-      setConnectionStatus('closed');
-    }
-  }, [isOpen]);
-
-  // Handle component unmount
-  useEffect(() => {
-    return () => {
-      if (iframeRef.current) {
-        iframeRef.current.src = '';
-      }
-    };
-  }, []);
+  // Open in new tab
+  const openInNewTab = useCallback(() => {
+    trackEvent('video_call_open_new_tab', { roomId: sanitizedRoomId });
+    window.open(jitsiSrc, '_blank');
+  }, [jitsiSrc, sanitizedRoomId, trackEvent]);
 
   if (!isOpen) return null;
 
+  const renderHelpContent = () => (
+    <div className="bg-dark-800 p-4 rounded-lg shadow-lg max-w-md">
+      <h3 className="text-lg font-semibold mb-2">Video Call Help</h3>
+      <ul className="space-y-2 text-sm">
+        <li>• Make sure your camera and microphone are connected</li>
+        <li>• Allow browser permissions when prompted</li>
+        <li>• Use Chrome, Firefox, or Edge for best compatibility</li>
+        <li>• Check your internet connection</li>
+        <li>• Try refreshing the page if issues persist</li>
+        <li>• Consider using the "Join in new tab" option</li>
+      </ul>
+      <button
+        onClick={openInNewTab}
+        className="mt-4 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm w-full"
+      >
+        Join in new tab
+      </button>
+    </div>
+  );
+
   return (
-    <div className="w-full transition-all duration-300 ease-in-out p-4">
-      <div className="relative w-full h-[400px] rounded-xl shadow-lg overflow-hidden bg-dark-200/50 backdrop-blur-sm border border-dark-100">
-        {isLoading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-dark-300/80 z-10">
-            <div className="flex flex-col items-center">
-              <div className="w-12 h-12 border-4 border-t-blue-500 border-r-transparent border-b-blue-500 border-l-transparent rounded-full animate-spin"></div>
-              <p className="mt-4 text-gray-300">Connecting to video call...</p>
-              <p className="mt-2 text-xs text-gray-400">You may need to allow camera/microphone permissions</p>
-            </div>
-          </div>
-        )}
-        
-        {error && (
-          <div className="absolute inset-0 flex items-center justify-center bg-dark-300/80 z-10">
-            <div className="bg-red-900/30 border border-red-800 rounded-lg p-4 max-w-md">
-              <p className="text-red-300 mb-3">{error}</p>
-              <div className="flex gap-3">
-                <button 
-                  onClick={() => {
-                    setError(null);
-                    setIsLoading(true);
-                    setConnectionStatus('connecting');
-                    if (iframeRef.current) iframeRef.current.src = jitsiSrc;
-                  }}
-                  className="px-4 py-2 bg-red-700 hover:bg-red-800 text-white rounded-md"
-                >
-                  Retry Connection
-                </button>
+    <div className="relative">
+      <div className="flex items-center justify-between p-2 bg-dark-900">
+        <div className="flex items-center space-x-2">
+          <span className="text-sm font-medium">
+            {connectionStatus === 'connected' ? 'Connected' : 'Connecting...'}
+          </span>
+          {connectionStatus === 'connecting' && (
+            <Loader2 className="animate-spin h-4 w-4" />
+          )}
+          {connectionStatus === 'connected' && (
+            <Video className="h-4 w-4 text-green-500" />
+          )}
+        </div>
+        <div className="flex items-center space-x-2">
+          {connectionStatus === 'error' && (
+            <button
+              onClick={handleRetry}
+              className="text-gray-400 hover:text-white mr-2"
+              title="Retry connection"
+              disabled={connectionAttempts >= maxRetries}
+            >
+              <RefreshCw className={`h-4 w-4 ${connectionAttempts >= maxRetries ? 'opacity-50 cursor-not-allowed' : ''}`} />
+            </button>
+          )}
+          <button
+            onClick={() => setShowHelp(!showHelp)}
+            className="text-gray-400 hover:text-white"
+            title="Help"
+          >
+            <HelpCircle className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      {showHelp && (
+        <div className="absolute right-0 top-12 z-50">
+          {renderHelpContent()}
+        </div>
+      )}
+
+      {error ? (
+        <div className="p-4 bg-red-900/20 rounded-lg">
+          <div className="flex items-start space-x-2">
+            <AlertCircle className="h-5 w-5 text-red-500 mt-0.5 flex-shrink-0" />
+            <div>
+              <p className="text-red-500 font-medium">{error}</p>
+              <p className="text-sm text-gray-400 mt-1">
+                Try joining in a new tab or check the help section for troubleshooting.
+              </p>
+              <div className="flex space-x-2 mt-2">
+                {connectionAttempts < maxRetries && (
+                  <button
+                    onClick={handleRetry}
+                    className="bg-gray-700 hover:bg-gray-600 text-white px-3 py-1 rounded text-sm"
+                  >
+                    Retry Connection
+                  </button>
+                )}
                 <button
-                  onClick={() => {
-                    window.open('https://meet.jit.si/algomate-room-' + sanitizedRoomId, '_blank');
-                  }}
-                  className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-md"
+                  onClick={openInNewTab}
+                  className="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm"
                 >
-                  Open in New Tab
+                  Join in new tab
                 </button>
               </div>
             </div>
           </div>
-        )}
-        
-        <iframe
-          ref={iframeRef}
-          className="w-full h-full"
-          allow="camera; microphone; fullscreen; display-capture; autoplay"
-          allowFullScreen
-          title="AlgoMate Video Call"
-        />
-        
-        <div className="absolute bottom-3 left-3 text-xs text-gray-300 bg-black/50 px-2 py-1 rounded flex items-center">
-          <div className={`w-2 h-2 rounded-full mr-2 ${
-            connectionStatus === 'connected' ? 'bg-green-500 animate-pulse' : 
-            connectionStatus === 'connecting' ? 'bg-yellow-500 animate-pulse' : 
-            'bg-red-500'
-          }`}></div>
-          Room: {sanitizedRoomId} {connectionStatus === 'connected' ? '(Connected)' : ''}
         </div>
-        
-        {/* Help button */}
-        <div className="absolute top-3 right-3">
-          <button 
-            onClick={() => {
-              alert(
-                "Video Call Help:\n\n" +
-                "1. Allow camera and microphone permissions when prompted\n" +
-                "2. If you can't see or hear the other person, check your device settings\n" +
-                "3. For better performance, use Chrome or Firefox\n" +
-                "4. If issues persist, try the 'Open in New Tab' option"
-              );
-            }}
-            className="bg-dark-300/70 hover:bg-dark-300 text-gray-300 rounded-full p-1"
-            title="Video Call Help"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10"></circle>
-              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
-              <line x1="12" y1="17" x2="12.01" y2="17"></line>
-            </svg>
-          </button>
+      ) : (
+        <div className="relative" style={{ height: '300px' }}>
+          {isLoading && (
+            <div className="absolute inset-0 flex items-center justify-center bg-dark-900">
+              <div className="flex flex-col items-center">
+                <Loader2 className="animate-spin h-8 w-8 text-blue-500" />
+                <p className="mt-2 text-sm text-gray-400">
+                  {connectionAttempts > 0 ? `Connection attempt ${connectionAttempts + 1}/${maxRetries + 1}...` : 'Connecting to video call...'}
+                </p>
+              </div>
+            </div>
+          )}
+          <iframe
+            ref={iframeRef}
+            src={jitsiSrc}
+            allow="camera; microphone; fullscreen; display-capture; autoplay"
+            className="w-full h-full border-0"
+            style={{ height: '300px' }}
+            title="AlgoMate Video Call"
+          />
         </div>
-      </div>
+      )}
     </div>
   );
 };

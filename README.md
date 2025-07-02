@@ -12,15 +12,38 @@ AlgoMate is a collaborative coding platform that allows users to practice coding
 
 ## Video Call Feature
 
-The AlgoMate platform includes a video call feature powered by Jitsi Meet, allowing users to collaborate with video and audio during coding interviews.
+AlgoMate integrates video calling using Jitsi Meet, allowing users to collaborate face-to-face while coding together.
+
+### Configuration
+
+The video call feature can be configured in your `.env.local` file:
+
+```
+# Default Jitsi server
+NEXT_PUBLIC_JITSI_URL=https://meet.jit.si
+
+# For production, you may want to use your own Jitsi server:
+# NEXT_PUBLIC_JITSI_URL=https://your-jitsi-server.com
+```
 
 ### Features
 
-- Real-time video and audio communication
-- Works in all modern browsers (Chrome, Firefox, Safari, Edge)
-- Integrated directly into the interview room interface
-- Toggle on/off with a single click
-- Automatic room creation based on interview room ID
+- Browser compatibility detection
+- Error handling with clear user feedback
+- Fallback option to open in new tab
+- Connection status indicators
+- Help section with troubleshooting tips
+- Automatic retry on connection failure
+
+### Troubleshooting
+
+If users experience issues with video calls:
+
+1. Ensure they're using a modern browser (Chrome, Firefox, or Edge)
+2. Check that camera and microphone permissions are granted
+3. Verify that WebRTC is not blocked by network policies
+4. Try the "Join in new tab" option as a fallback
+5. For persistent issues, consider using a custom Jitsi server
 
 ## Setup
 
