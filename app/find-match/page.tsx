@@ -63,26 +63,79 @@ export default function FindMatch() {
         return;
       }
 
+      console.log('Joined matchmaking queue successfully');
+      
+      // Set up realtime subscription for direct notifications
+      const channel = supabase.channel('match-notification');
+      
+      channel
+        .on('broadcast', { event: 'match-found' }, (payload) => {
+          console.log('Received match notification:', payload);
+          
+          if (payload.payload?.userId === user.id && payload.payload?.roomId) {
+            // Navigate to the room
+            router.push(`/room/${payload.payload.roomId}`);
+          }
+        })
+        .subscribe((status) => {
+          console.log('Realtime subscription status:', status);
+        });
+
       // Start polling for a match
+      let pollCount = 0;
+      const maxPolls = 15; // 30 seconds at 2-second intervals
+      
       const pollInterval = setInterval(async () => {
         // Only check for match if we're still searching
         if (status === 'searching') {
-          const match = await findMatch(user.id);
+          pollCount++;
+          console.log(`Polling for match (${pollCount}/${maxPolls})...`);
           
-          if (match) {
-            // Clear interval and navigate to the room
+          // Stop polling after max attempts to prevent infinite polling
+          if (pollCount >= maxPolls) {
             clearInterval(pollInterval);
-            router.push(`/room/${match.roomId}`);
+            channel.unsubscribe();
+            setStatus('timeout');
+            await leaveMatchmakingQueue(user.id);
+            return;
+          }
+          
+          try {
+            const match = await findMatch(user.id);
+            
+            if (match) {
+              // Clear interval and navigate to the room
+              clearInterval(pollInterval);
+              channel.unsubscribe();
+              
+              // Broadcast to the other user that a match was found
+              if (match.matchedUserId) {
+                channel.send({
+                  type: 'broadcast',
+                  event: 'match-found',
+                  payload: {
+                    userId: match.matchedUserId,
+                    roomId: match.roomId
+                  }
+                });
+              }
+              
+              router.push(`/room/${match.roomId}`);
+            }
+          } catch (err) {
+            console.error('Error checking for match:', err);
           }
         } else {
           // Stop polling if we're not searching anymore
           clearInterval(pollInterval);
+          channel.unsubscribe();
         }
       }, 2000);
 
       // Clean up the interval when component unmounts
       return () => {
         clearInterval(pollInterval);
+        channel.unsubscribe();
       };
     } catch (err) {
       console.error('Error in matchmaking:', err);

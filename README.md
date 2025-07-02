@@ -10,6 +10,18 @@ AlgoMate is a collaborative coding platform that allows users to practice coding
 - Code execution using Piston API
 - Chat functionality for communication
 
+## Video Call Feature
+
+The AlgoMate platform includes a video call feature powered by Jitsi Meet, allowing users to collaborate with video and audio during coding interviews.
+
+### Features
+
+- Real-time video and audio communication
+- Works in all modern browsers (Chrome, Firefox, Safari, Edge)
+- Integrated directly into the interview room interface
+- Toggle on/off with a single click
+- Automatic room creation based on interview room ID
+
 ## Setup
 
 ### Prerequisites
@@ -124,4 +136,38 @@ If users are not being added to the profiles table upon signup:
 
 1. Check that the `create_profile_after_signup` trigger is properly set up
 2. Verify that the RLS policies are correctly configured
-3. Run the `create-profiles.js` script to ensure the database schema is correct 
+3. Run the `create-profiles.js` script to ensure the database schema is correct
+
+### Production Deployment Considerations
+
+When deploying the video call feature to production, consider the following:
+
+1. **Jitsi Server:**
+   - By default, the app uses the public Jitsi Meet server (https://meet.jit.si)
+   - For production with high traffic, consider setting up your own Jitsi server
+   - Update the `NEXT_PUBLIC_JITSI_URL` environment variable with your server URL
+
+2. **HTTPS Requirements:**
+   - Video calls require HTTPS to access camera and microphone
+   - Ensure your production deployment uses HTTPS
+
+3. **Browser Permissions:**
+   - Users will need to grant camera and microphone permissions
+   - The app includes helpful messages to guide users through permission requests
+
+4. **Bandwidth Considerations:**
+   - Video calls consume significant bandwidth
+   - Consider implementing video quality settings for users with slower connections
+
+5. **Fallback Mechanism:**
+   - The app includes a fallback to open Jitsi in a new tab if the embedded version fails
+   - This helps users with browser compatibility issues
+
+### Troubleshooting
+
+If users experience issues with video calls:
+
+1. Ensure they've granted camera and microphone permissions
+2. Check if their browser supports WebRTC (most modern browsers do)
+3. Try the "Open in New Tab" option if the embedded version fails
+4. For firewall issues, they may need to allow WebRTC traffic 

@@ -118,6 +118,30 @@ export async function findMatch(userId: string) {
   try {
     console.log(`Finding match for user ${userId}`);
     
+    // Try to use the server-side function first (more reliable)
+    const { data: serverMatchResult, error: serverMatchError } = await supabase
+      .rpc('find_match_for_user', { user_id_param: userId });
+    
+    if (!serverMatchError && serverMatchResult && serverMatchResult.success) {
+      console.log(`Found match using server function: Room ID ${serverMatchResult.room_id}`);
+      return {
+        roomId: serverMatchResult.room_id,
+        matchedUserId: serverMatchResult.matched_user_id,
+      };
+    }
+    
+    if (serverMatchError) {
+      console.warn('Server-side matching failed, falling back to client-side logic:', serverMatchError);
+    } else if (serverMatchResult && !serverMatchResult.success) {
+      console.log('Server match unsuccessful:', serverMatchResult.reason);
+      if (serverMatchResult.reason !== 'no_match_found') {
+        console.warn('Server match failed with reason:', serverMatchResult.reason, serverMatchResult.message);
+      }
+    }
+    
+    // Fall back to the client-side implementation
+    console.log('Using fallback client-side matchmaking');
+    
     // Get all users in the queue except the current user
     const { data: queueData, error: queueError } = await supabase
       .from('match_queue')
@@ -149,9 +173,10 @@ export async function findMatch(userId: string) {
       .from('rooms')
       .insert({
         id: roomId,
-        created_by: userId,
+        host_user_id: userId,
         created_at: new Date().toISOString(),
         participants: [userId, matchedUser.user_id],
+        is_active: true,
       });
     
     if (roomError) {
@@ -191,7 +216,7 @@ export async function createRoom(hostUserId: string, guestUserId: string): Promi
       .insert([
         {
           id: roomId,
-          created_by: hostUserId,
+          host_user_id: hostUserId,
           created_at: new Date().toISOString(),
           participants: [hostUserId, guestUserId],
           is_active: true,

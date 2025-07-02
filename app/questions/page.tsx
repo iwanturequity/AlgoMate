@@ -94,6 +94,7 @@ export default function QuestionsPage() {
             id: roomId,
             host_user_id: user.id,
             is_active: true,
+            participants: [user.id], // Add current user to participants
           }
         ]);
       
@@ -134,7 +135,8 @@ export default function QuestionsPage() {
             id: roomId,
             host_user_id: user.id,
             is_active: true,
-            name: newRoomName.trim()
+            name: newRoomName.trim(),
+            participants: [user.id], // Add current user to participants
           }
         ]);
       

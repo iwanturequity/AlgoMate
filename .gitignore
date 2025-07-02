@@ -3,6 +3,7 @@ node_modules/
 
 # environment variables
 .env.local
+.env.local.example
 
 # next.js build output
 .next/

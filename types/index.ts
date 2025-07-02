@@ -17,11 +17,12 @@ export interface User extends SupabaseUser {
 
 export interface Room {
   id: string;
-  created_by: string;
+  host_user_id: string;
   created_at: string;
   participants: string[];
   question_id?: string;
   language?: string;
+  is_active?: boolean;
 }
 
 export interface Question {

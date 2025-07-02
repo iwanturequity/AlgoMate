@@ -8,7 +8,7 @@ import LoadingSpinner from '@/components/LoadingSpinner';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabaseClient';
 import { CodeExecutionResult, Question, Room, LanguageString, User } from '@/types/index';
-import { ArrowLeft, MessageCircle, Play, Clock, Check, X, ChevronDown, ChevronUp, Maximize2, Minimize2, RefreshCw, Loader2 } from 'lucide-react';
+import { ArrowLeft, MessageCircle, Play, Clock, Check, X, ChevronDown, ChevronUp, Maximize2, Minimize2, RefreshCw, Loader2, Video, VideoOff } from 'lucide-react';
 import Link from 'next/link';
 import { getRandomQuestion } from '@/lib/matchmaker';
 import { executeCode } from '@/lib/piston';
@@ -16,6 +16,7 @@ import CodeEditor from '@/components/CodeEditor';
 import ChatBox from '@/components/ChatBox';
 import QuestionPanel from '@/components/QuestionPanel';
 import CodeTerminal from '@/components/CodeTerminal';
+import VideoCall from '@/components/VideoCall';
 
 // Import components dynamically to avoid SSR issues with browser-only components
 const RunCodeButton = dynamic(() => import('@/components/RunCodeButton'), { ssr: false });
@@ -108,6 +109,7 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   const [error, setError] = useState<string | null>(null);
   const [participants, setParticipants] = useState<string[]>([]);
   const [reconnecting, setReconnecting] = useState(false);
+  const [showVideoCall, setShowVideoCall] = useState(false);
   
   // Refs to prevent re-rendering loops
   const hasSetupCompleted = useRef(false);
@@ -119,6 +121,16 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   useEffect(() => {
     stableRoomIdRef.current = roomId;
   }, [roomId]);
+
+  // Add debugging for user state
+  useEffect(() => {
+    console.log("Auth state:", { user, authLoading });
+    if (user) {
+      console.log("User is authenticated:", user.id);
+    } else if (!authLoading) {
+      console.log("No user found after auth loading completed");
+    }
+  }, [user, authLoading]);
 
   // Start timer when component mounts
   useEffect(() => {
@@ -369,9 +381,9 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   };
 
   // Load room data and check if user is allowed to access it
-  const fetchRoomData = async () => {
+  const fetchRoomData = async (): Promise<boolean> => {
     try {
-      // Get room data without using single()
+      // Get room data
       const { data: rooms, error: roomError } = await supabase
         .from('rooms')
         .select('*')
@@ -388,32 +400,61 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
         return false;
       }
       
-      const data = rooms[0]; // Get the first room
-      setRoomData(data);
+      const room = rooms[0]; // Get the first room
+      setRoomData(room);
       
-      // Verify the user is either host or guest
-      if (user && (data.host_user_id === user.id || data.guest_user_id === user.id)) {
-        // Get the partner user info (the other person in the room)
-        const partnerId = data.host_user_id === user.id ? data.guest_user_id : data.host_user_id;
+      // Check if the current user is already part of this room
+      const isHost = user?.id === room.host_user_id;
+      const isParticipant = room.participants && room.participants.includes(user?.id);
+      
+      if (isHost || isParticipant) {
+        // User is already authorized to access this room
+        console.log('User is authorized to access this room');
         
-        if (partnerId) {
-          try {
-            const { data: profiles } = await supabase
-              .from('profiles')
-              .select('display_name, email')
-              .eq('id', partnerId);
-              
-            if (profiles && profiles.length > 0) {
-              const userData = profiles[0];
-              setPartnerName(userData.display_name || userData.email || 'Partner');
+        // Get the other participants' info
+        if (room.participants && room.participants.length > 0) {
+          const otherParticipants = room.participants.filter((id: string) => id !== user?.id);
+          
+          if (otherParticipants.length > 0) {
+            try {
+              const { data: profiles } = await supabase
+                .from('profiles')
+                .select('id, display_name, email')
+                .in('id', otherParticipants);
+                
+              if (profiles && profiles.length > 0) {
+                // Set partner name from the first other participant
+                setPartnerName(profiles[0].display_name || profiles[0].email || 'Partner');
+              }
+            } catch (userError) {
+              console.error('Error fetching partner info:', userError);
+              // Non-critical error, continue without partner name
             }
-          } catch (userError) {
-            console.error('Error fetching partner info:', userError);
-            // Non-critical error, continue without partner name
           }
         }
         
         return true;
+      } else if (user) {
+        // User is not part of this room yet, but we found the room - add them to participants
+        console.log('Adding user to room participants');
+        
+        // Update the room to add this user to participants
+        const updatedParticipants = room.participants ? [...room.participants, user.id] : [room.host_user_id, user.id];
+        
+        const { error: updateError } = await supabase
+          .from('rooms')
+          .update({ 
+            participants: updatedParticipants 
+          })
+          .eq('id', roomId);
+        
+        if (updateError) {
+          console.error('Error joining room:', updateError);
+          return false;
+        }
+        
+        // Fetch updated room data
+        return await fetchRoomData();
       } else {
         // User is not authorized to access this room
         console.log('User not authorized to access this room');
@@ -446,6 +487,22 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
           console.log(`Room ${roomId} not found, creating it now`);
           
           try {
+            // Try to fetch room one more time with admin access to make sure it truly doesn't exist
+            // This is a workaround to avoid creating duplicate rooms due to RLS
+            const { count, error: countError } = await supabase
+              .rpc('check_room_exists', { room_id_param: roomId });
+            
+            if (countError) {
+              console.error('Error checking if room exists:', countError);
+              // Continue to create room as fallback
+            } else if (count && count > 0) {
+              // Room exists but current user can't access it due to RLS
+              console.error('Room exists but you don\'t have access to it');
+              setError('This room exists but you don\'t have permission to access it.');
+              setLoading(false);
+              return;
+            }
+            
             // Create the room in the database
             const { error } = await supabase
               .from('rooms')
@@ -453,12 +510,20 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
                 {
                   id: roomId,
                   host_user_id: user.id,
-                  is_active: true,
+                  participants: [user.id],
+                  created_at: new Date().toISOString(),
                 }
               ]);
             
             if (error) {
-              console.error('Error creating room:', error);
+              if (error.code === '23505') { // Unique violation error code
+                console.error('Room already exists (duplicate key error)');
+                setError('This room already exists. Please try again with a different room ID.');
+              } else {
+                console.error('Error creating room:', error);
+                setError('Error creating room: ' + error.message);
+              }
+              setLoading(false);
               return;
             }
             
@@ -469,10 +534,14 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
             
             if (!hasAccess) {
               console.log('Still cannot access room after creation');
+              setError('Unable to access room after creation');
+              setLoading(false);
               return;
             }
           } catch (createError) {
             console.error('Error creating room:', createError);
+            setError('Error creating room: ' + String(createError));
+            setLoading(false);
             return;
           }
         }
@@ -501,19 +570,14 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
         // We'll let the separate useEffect handle the fallback to mock question
         // No need for immediate fallback here
       } catch (error) {
-        console.error('Error setting up room:', error);
-        setQuestion(mockQuestion); // Fallback to mock question
-      } finally {
+        console.error('Error in setupRoom:', error);
+        setError('Error setting up room: ' + String(error));
         setLoading(false);
       }
     };
     
-    if (!authLoading && user) {
-      setupRoom();
-    } else if (!authLoading && !user) {
-      router.push('/login');
-    }
-  }, [user, authLoading, questionId, roomId, router]);
+    setupRoom();
+  }, [user, roomId, router]);
   
   // Ensure we have a question loaded - use ref to prevent re-renders
   useEffect(() => {
@@ -537,7 +601,7 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
     if (authLoading || !user) return;
     if (hasSetupCompleted.current) return;
     
-    const fetchRoomData = async () => {
+    const fetchRoomData = async (): Promise<void> => {
       try {
         setLoading(true);
         
@@ -728,6 +792,7 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
 
   // Handle loading state
   if (authLoading || loading || !user) {
+    console.log("Loading state:", { authLoading, loading, user: !!user });
     return (
       <div className="flex items-center justify-center h-screen bg-dark-200">
         <LoadingSpinner size="lg" />
@@ -736,6 +801,7 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   }
   
   if (error) {
+    console.log("Error state:", error);
     return (
       <div className="flex flex-col items-center justify-center h-screen">
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
@@ -750,6 +816,8 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
       </div>
     );
   }
+  
+  console.log("Rendering room with user:", user?.id);
   
   return (
     <div className="flex flex-col h-screen bg-dark-200 overflow-hidden">
@@ -766,38 +834,114 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
         </div>
       )}
       
-      <header className="bg-dark-100 border-b border-gray-800 py-2 px-4">
+      <header className="bg-dark-100 border-b border-gray-800 py-3 px-4">
         <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-4 w-1/4">
             <Link href="/dashboard" className="text-gray-400 hover:text-white">
               <ArrowLeft className="h-5 w-5" />
             </Link>
-            <h1 className="text-lg font-medium">
-              Interview Room: {roomData?.id || roomId}
+            <h1 className="text-lg font-medium truncate">
+              Room: {roomData?.id || roomId}
             </h1>
+          </div>
+          
+          {/* Center controls - Timer, Chat, Video Call */}
+          <div className="flex items-center justify-center space-x-8 w-1/2">
+            {/* Timer with Set Timer option */}
+            <div className="flex flex-col items-center">
+              <div className="flex items-center justify-center bg-dark-300 rounded-md px-4 py-2 mb-1 shadow-md">
+                <Clock className="h-5 w-5 text-gray-300 mr-2" />
+                <span className="text-gray-200 font-medium">{formatTime(timer)}</span>
+                <button 
+                  onClick={() => {
+                    const minutes = prompt("Enter timer duration in minutes:", "45");
+                    if (minutes && !isNaN(Number(minutes))) {
+                      setTimer(Number(minutes) * 60);
+                    }
+                  }}
+                  className="ml-2 text-xs text-gray-400 hover:text-gray-200"
+                  title="Set timer duration"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <polyline points="12 6 12 12 16 14"></polyline>
+                  </svg>
+                </button>
+              </div>
+              <span className="text-xs text-gray-400 font-medium">Set Timer</span>
+            </div>
+            
+            {/* Chat Toggle */}
+            <div className="flex flex-col items-center">
+              <button
+                onClick={() => setShowChatPanel(!showChatPanel)}
+                className={`flex items-center justify-center px-4 py-2 rounded-md mb-1 shadow-md ${
+                  showChatPanel 
+                    ? 'bg-blue-600/50 text-blue-300' 
+                    : 'bg-dark-300 text-gray-300 hover:bg-dark-400'
+                }`}
+              >
+                <MessageCircle className="h-5 w-5 mr-2" />
+                <span>{showChatPanel ? "Hide Chat" : "Show Chat"}</span>
+              </button>
+              <span className="text-xs text-gray-400 font-medium">Chat Room</span>
+            </div>
+            
+            {/* Video Call Toggle */}
+            <div className="flex flex-col items-center">
+              <button
+                onClick={() => setShowVideoCall(!showVideoCall)}
+                className={`flex items-center justify-center px-4 py-2 rounded-md mb-1 shadow-md ${
+                  showVideoCall 
+                    ? 'bg-red-600/50 text-red-300' 
+                    : 'bg-dark-300 text-gray-300 hover:bg-dark-400'
+                }`}
+              >
+                {showVideoCall ? (
+                  <>
+                    <VideoOff className="h-5 w-5 mr-2" />
+                    <span>End Call</span>
+                  </>
+                ) : (
+                  <>
+                    <Video className="h-5 w-5 mr-2" />
+                    <span>Start Call</span>
+                  </>
+                )}
+              </button>
+              <span className="text-xs text-gray-400 font-medium">Video Call</span>
+            </div>
+          </div>
+          
+          {/* Right side - empty or additional controls */}
+          <div className="flex items-center justify-end space-x-4 w-1/4">
             {partnerName && (
               <span className="text-gray-400 text-sm">
                 with {partnerName}
               </span>
             )}
           </div>
-          
-          <div className="flex items-center space-x-4">
-            <div className="flex items-center space-x-1 text-gray-400">
-              <Clock className="h-4 w-4" />
-              <span className="text-sm">{formatTime(timer)}</span>
-            </div>
-            
-            <button
-              className="text-gray-400 hover:text-white"
-              onClick={() => setShowChatPanel(!showChatPanel)}
-              title="Toggle chat"
-            >
-              <MessageCircle className="h-5 w-5" />
-            </button>
-          </div>
         </div>
       </header>
+      
+      {/* Video Call Component */}
+      {showVideoCall && (
+        <div className="border-b border-gray-800 bg-gradient-to-r from-dark-300/50 to-dark-200/50">
+          <div className="max-w-5xl mx-auto">
+            <VideoCall 
+              roomId={roomId} 
+              userName={user?.display_name || user?.email || "Guest User"} 
+              userEmail={user?.email || "guest@example.com"} 
+              isOpen={showVideoCall} 
+            />
+            <div className="flex justify-center pb-2">
+              <p className="text-xs text-gray-400">
+                Note: Video calls use Jitsi Meet and may require camera/microphone permissions
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
       
       <div className="flex flex-1 overflow-hidden">
         <div className="flex flex-col w-1/2 border-r border-gray-800">
