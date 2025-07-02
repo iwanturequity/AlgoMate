@@ -44,6 +44,11 @@ CREATE POLICY "Users can update their own profile"
   ON profiles FOR UPDATE
   USING (auth.uid() = id);
 
+-- Add INSERT policy for profiles
+CREATE POLICY "Authenticated users can insert their profile"
+  ON profiles FOR INSERT
+  WITH CHECK (auth.uid() = id);
+
 -- Manually create profiles for existing users
 INSERT INTO profiles (id, email)
 SELECT id, email FROM auth.users

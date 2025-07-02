@@ -177,6 +177,10 @@ CREATE POLICY "Users can update their own profile"
   ON profiles FOR UPDATE
   USING (auth.uid() = id);
 
+CREATE POLICY "Authenticated users can insert their profile"
+  ON profiles FOR INSERT
+  WITH CHECK (auth.uid() = id);
+
 -- Add function to clean up stale match queue entries
 CREATE OR REPLACE FUNCTION cleanup_stale_match_queue()
 RETURNS void AS $$

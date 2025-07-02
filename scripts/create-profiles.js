@@ -74,6 +74,11 @@ async function createProfilesTable() {
       CREATE POLICY "Users can update their own profile"
         ON profiles FOR UPDATE
         USING (auth.uid() = id);
+        
+      DROP POLICY IF EXISTS "Authenticated users can insert their profile" ON profiles;
+      CREATE POLICY "Authenticated users can insert their profile"
+        ON profiles FOR INSERT
+        WITH CHECK (auth.uid() = id);
     `;
     
     // Execute SQL statements directly
