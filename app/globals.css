@@ -1,0 +1,110 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  @apply bg-ink-950 text-slate-200 antialiased;
+}
+
+body {
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  min-height: 100dvh;
+}
+
+::selection {
+  background: rgba(129, 140, 248, 0.35);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2a3142 transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #2a3142;
+  border-radius: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition
+      focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-brand-500 text-white shadow-glow hover:bg-brand-400;
+  }
+  .btn-secondary {
+    @apply btn border border-ink-600 bg-ink-800 text-slate-200 hover:border-ink-500 hover:bg-ink-700;
+  }
+  .btn-ghost {
+    @apply btn text-slate-300 hover:bg-ink-800 hover:text-white;
+  }
+  .btn-danger {
+    @apply btn border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20;
+  }
+  .btn-success {
+    @apply btn bg-emerald-500 text-ink-950 hover:bg-emerald-400;
+  }
+  .btn-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+  .card {
+    @apply rounded-2xl border border-ink-700 bg-ink-900/70 backdrop-blur;
+  }
+  .input {
+    @apply w-full rounded-lg border border-ink-600 bg-ink-850 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500
+      focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-400/30;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-400;
+  }
+  .chip {
+    @apply inline-flex items-center rounded-full border border-ink-600 bg-ink-800 px-2.5 py-0.5 text-xs text-slate-300;
+  }
+  .panel-title {
+    @apply flex h-10 shrink-0 items-center gap-2 border-b border-ink-700 px-3 text-xs font-semibold uppercase tracking-wide text-slate-400;
+  }
+}
+
+/* Problem statement text */
+.prose-problem {
+  @apply text-[15px] leading-7 text-slate-300;
+}
+.prose-problem p {
+  @apply my-3;
+}
+.prose-problem code {
+  @apply rounded bg-ink-800 px-1.5 py-0.5 font-mono text-[13px] text-slate-100;
+}
+.prose-problem pre {
+  @apply my-3 overflow-x-auto rounded-lg border border-ink-700 bg-ink-850 p-3 font-mono text-[13px] leading-6;
+}
+.prose-problem pre code {
+  @apply bg-transparent p-0;
+}
+.prose-problem ul {
+  @apply my-3 list-disc space-y-1 pl-6;
+}
+.prose-problem ol {
+  @apply my-3 list-decimal space-y-1 pl-6;
+}
+.prose-problem strong {
+  @apply font-semibold text-slate-100;
+}
+
+.bg-grid {
+  background-image: linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 44px 44px;
+}

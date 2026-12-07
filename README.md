@@ -1,277 +1,116 @@
-# AlgoMate - Collaborative Coding Platform
+# AlgoMate
 
-AlgoMate is a collaborative coding platform that allows users to practice coding problems together in real-time.
+Practice coding interviews with a real partner. AlgoMate pairs you with another developer, opens a shared
+code editor with a problem, and gives you a video call, chat and an instant judge in one browser tab.
+
+**Live site:** https://algo-mate.vercel.app
 
 ## Features
 
-- Real-time collaborative code editing
-- User authentication with Supabase
-- Matchmaking system to pair users for practice
-- Code execution using Piston API
-- Chat functionality for communication
+- **Matchmaking**: pick a difficulty and get paired with the next person who is looking, or invite a friend with a link.
+- **Shared live editor**: Monaco editor synced with Yjs, live cursors with names, and undo that only undoes your own typing.
+  Code is saved, so a reload or a late join never loses it.
+- **Video call**: built-in 1:1 WebRTC call (peer to peer), with mute, camera on/off and clear permission errors.
+- **Chat**: messages are saved with the room.
+- **Judge**: Run checks the examples plus up to 5 of your own test cases; Submit checks every hidden test.
+  Supports Python 3, C++ 17, Java, JavaScript and TypeScript.
+- **343 problems** (97 easy, 218 medium, 28 hard): arrays, two pointers, sliding window, stacks, binary search,
+  linked lists, trees, graphs, backtracking, dynamic programming, heaps, greedy, math and strings. Each has
+  generated hidden tests that are checked against a reference solution.
+- **Guest mode**: start with just a name. Guests can add an email later and keep their progress.
+- **Dashboard**: solved count by difficulty, acceptance rate, recent sessions and submissions.
 
-## Video Call Feature
+## Tech stack
 
-AlgoMate integrates video calling using Jitsi Meet, allowing users to collaborate face-to-face while coding together.
+| Part | Choice |
+| --- | --- |
+| App | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS |
+| Data and auth | Supabase: Postgres with row-level security, RPC functions, anonymous + email sign-in |
+| Live sync | Supabase Realtime private channels (broadcast + presence) carrying Yjs updates |
+| Video | WebRTC with "perfect negotiation"; Google STUN, optional TURN |
+| Judge | `/api/run` on the server: paiza.io → Wandbox fallback with retries, or your own Piston |
 
-### Configuration
+## How the judge works
 
-The video call feature can be configured in your `.env.local` file:
+`POST /api/run` (signed-in users only, about 12 runs per minute each):
 
-```
-# Default Jitsi server
-NEXT_PUBLIC_JITSI_URL=https://meet.jit.si
+1. Checks the sign-in token and the request (problem, language, code size, custom tests).
+2. Wraps the user's function in a small program for the language that reads all tests from stdin and prints each result.
+   TypeScript is turned into JavaScript on the server first; JS/TS syntax errors are reported without running anything.
+3. Runs it on a code runner:
+   - If `PISTON_API_URL` is set, your own [Piston](https://github.com/engineer-man/piston) server is used.
+   - Otherwise the free paiza.io API is used, with Wandbox as fallback, retries with short waits, and a
+     friendly "runner is busy" message if every attempt fails.
+4. Compares every output with the expected answer (exact, any order, float tolerance, or a custom checker).
+5. Saves submissions (Submit only) so the dashboard and "solved" marks work.
 
-# For production, you may want to use your own Jitsi server:
-# NEXT_PUBLIC_JITSI_URL=https://your-jitsi-server.com
-```
+All tests of one run execute in one program within about 1 second, so slow algorithms get "Time Limit Exceeded".
 
-### Features
+## Run it locally
 
-- Browser compatibility detection
-- Error handling with clear user feedback
-- Fallback option to open in new tab
-- Connection status indicators
-- Help section with troubleshooting tips
-- Automatic retry on connection failure
-
-### Troubleshooting
-
-If users experience issues with video calls:
-
-1. Ensure they're using a modern browser (Chrome, Firefox, or Edge)
-2. Check that camera and microphone permissions are granted
-3. Verify that WebRTC is not blocked by network policies
-4. Try the "Join in new tab" option as a fallback
-5. For persistent issues, consider using a custom Jitsi server
-
-## Setup
-
-### Prerequisites
-
-- Node.js (v16 or higher)
-- npm or yarn
-- Supabase account
-
-### Installation
-
-1. Clone the repository
-2. Install dependencies:
+Requirements: Node.js 18.18 or newer and a Supabase project.
 
 ```bash
 npm install
+cp .env.example .env.local   # then fill in the values
+npm run dev                  # http://localhost:3000
 ```
 
-3. Create a `.env.local` file with the following variables:
+### Supabase setup
 
-```
-# Public Supabase Keys (used by frontend)
-NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+1. Create a project at https://supabase.com.
+2. In the SQL editor, run `supabase/migrations/0001_init.sql`, then `supabase/seed/problems.sql`.
+3. Authentication → Sign In / Providers: turn on **Anonymous sign-ins** (guest mode) and **Email**.
+   Turning off "Confirm email" lets people sign up without waiting for an email.
+4. Authentication → URL configuration: set the Site URL to your domain and add `http://localhost:3000/**`
+   and `https://your-domain/**` to the redirect URLs.
+5. Copy the project URL, the anon key and the service role key into `.env.local`.
 
-# Private Key for Scripts (used only in server-side code like setup)
-SUPABASE_URL=your_supabase_url
-SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
+### Environment variables
 
-# Other app-level settings
-PISTON_API_URL=https://emkc.org/api/v2/piston/execute
-NEXT_PUBLIC_APP_NAME=AlgoMate
-```
+| Name | Where | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | browser + server | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | browser + server | Public anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | server only | Saves submissions and rate-limits runs. Never expose it. |
+| `NEXT_PUBLIC_SITE_URL` | browser | Public address, used for links and metadata |
+| `PISTON_API_URL` | server | Optional: your Piston execute URL, e.g. `http://host:2000/api/v2/execute` |
+| `NEXT_PUBLIC_TURN_URL`, `NEXT_PUBLIC_TURN_USERNAME`, `NEXT_PUBLIC_TURN_CREDENTIAL` | browser | Optional TURN relay for video on strict networks |
 
-### Supabase Setup
+## Problems
 
-1. Create a new Supabase project
-2. Get your Supabase URL and keys from the project settings
-3. Set up the database schema by running:
+Problem definitions live in `data/problems/*.mjs`: statement, signature, reference solution and a test generator.
 
 ```bash
-node scripts/create-profiles.js
+npm run problems   # validates every problem and writes public/problems/*.json,
+                   # data/generated/tests.json (hidden tests) and supabase/seed/problems.sql
 ```
 
-Alternatively, you can manually set up the database by running the SQL in the Supabase SQL Editor:
+Statements and examples are public JSON files; hidden tests are only bundled into the server.
 
-```sql
--- Create profiles table for user information
-CREATE TABLE IF NOT EXISTS profiles (
-  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  email VARCHAR,
-  display_name VARCHAR,
-  avatar_url VARCHAR,
-  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
--- Add trigger to create profile when user signs up
-CREATE OR REPLACE FUNCTION create_profile_for_user()
-RETURNS TRIGGER AS $$
-BEGIN
-  INSERT INTO public.profiles (id, email)
-  VALUES (NEW.id, NEW.email);
-  RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
--- Create trigger
-DROP TRIGGER IF EXISTS create_profile_after_signup ON auth.users;
-CREATE TRIGGER create_profile_after_signup
-AFTER INSERT ON auth.users
-FOR EACH ROW
-EXECUTE FUNCTION create_profile_for_user();
-
--- Add profiles to realtime publication
-BEGIN;
-  DROP PUBLICATION IF EXISTS supabase_realtime;
-  CREATE PUBLICATION supabase_realtime FOR TABLE rooms, match_queue, messages, user_presence, profiles;
-COMMIT;
-
--- RLS policy for profiles
-ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "Users can view any profile"
-  ON profiles FOR SELECT
-  USING (true);
-
-CREATE POLICY "Users can update their own profile"
-  ON profiles FOR UPDATE
-  USING (auth.uid() = id);
-```
-
-4. Seed the questions database:
+Smoke tests for the judge (they call the real code runner):
 
 ```bash
-node scripts/seed-questions.js
+npx tsx scripts/smoke-solutions-types.ts      # every input/output type in all 5 languages
+npx tsx scripts/judge-smoke.ts two-sum        # reference solutions for matching problems
 ```
 
-### Running the Application
+## Scaling notes
 
-1. Start the development server:
+- The free runners are shared public services with rate limits. For many users, run your own Piston
+  (`docker run -d -p 2000:2000 ghcr.io/engineer-man/piston`, then install the languages) and set `PISTON_API_URL`.
+- Video is peer to peer. About 10–20% of networks block direct connections; add a TURN server
+  (for example coturn or a hosted TURN service) through the `NEXT_PUBLIC_TURN_*` variables.
 
-```bash
-npm run dev
+## Project layout
+
 ```
-
-2. Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-## Troubleshooting
-
-### Profile Creation Issues
-
-If users are not being added to the profiles table upon signup:
-
-1. Check that the `create_profile_after_signup` trigger is properly set up
-2. Verify that the RLS policies are correctly configured
-3. Run the `create-profiles.js` script to ensure the database schema is correct
-
-### Production Deployment Considerations
-
-When deploying the video call feature to production, consider the following:
-
-1. **Jitsi Server:**
-   - By default, the app uses the public Jitsi Meet server (https://meet.jit.si)
-   - For production with high traffic, consider setting up your own Jitsi server
-   - Update the `NEXT_PUBLIC_JITSI_URL` environment variable with your server URL
-
-2. **HTTPS Requirements:**
-   - Video calls require HTTPS to access camera and microphone
-   - Ensure your production deployment uses HTTPS
-
-3. **Browser Permissions:**
-   - Users will need to grant camera and microphone permissions
-   - The app includes helpful messages to guide users through permission requests
-
-4. **Bandwidth Considerations:**
-   - Video calls consume significant bandwidth
-   - Consider implementing video quality settings for users with slower connections
-
-5. **Fallback Mechanism:**
-   - The app includes a fallback to open Jitsi in a new tab if the embedded version fails
-   - This helps users with browser compatibility issues
-
-### Troubleshooting
-
-If users experience issues with video calls:
-
-1. Ensure they've granted camera and microphone permissions
-2. Check if their browser supports WebRTC (most modern browsers do)
-3. Try the "Open in New Tab" option if the embedded version fails
-4. For firewall issues, they may need to allow WebRTC traffic 
-
-## Database Fixes and RLS Policies
-
-AlgoMate uses Supabase's Row Level Security (RLS) policies to control access to data. The following fixes have been implemented to ensure proper functionality:
-
-### Room Joining and Access Control
-
-The platform now includes a comprehensive set of RLS policies and helper functions to manage room access:
-
-1. **Room Visibility**: All rooms are visible to users for joining purposes, but only participants can modify room data.
-
-2. **Safe Room Joining**: A `join_room` function handles all edge cases:
-   - Checks if the room exists
-   - Verifies if the user is already a participant
-   - Ensures the room isn't full (max 2 participants)
-   - Updates the participants array and user presence
-
-3. **Duplicate Room Prevention**: The `check_room_exists` function prevents creating duplicate rooms with the same ID.
-
-### Matchmaking System
-
-The matchmaking system has been improved with:
-
-1. **Queue Management**: Proper policies for the `match_queue` table allow users to add themselves and be visible to potential matches.
-
-2. **Match Creation**: The `find_match_for_user` function:
-   - Finds the oldest user in the queue
-   - Creates a new room with both users
-   - Removes both users from the queue
-   - Sets up user presence for both participants
-
-### User Presence Tracking
-
-User presence is now automatically tracked:
-
-1. **Sync Trigger**: A trigger on the `rooms` table automatically syncs participants to the `user_presence` table.
-
-2. **Heartbeat Updates**: The `update_user_presence_with_heartbeat` function allows periodic updates of user activity.
-
-3. **Cleanup**: Stale presence records are automatically cleaned up after 5 minutes of inactivity.
-
-### Applying the Fixes
-
-To apply all these fixes to your Supabase database:
-
-1. Navigate to the Supabase dashboard for your project
-2. Open the SQL Editor
-3. Copy the contents of `scripts/fix-final-clean.sql`
-4. Run the script in the SQL Editor
-
-This will:
-- Update table structures
-- Create necessary RLS policies
-- Add helper functions for room joining and matchmaking
-- Set up triggers for user presence tracking
-- Configure cleanup jobs for stale data
-
-After applying these fixes, the following issues will be resolved:
-- Room joining by code across different accounts
-- Matchmaking between users
-- User presence updates
-- Video call visibility for authorized participants
-- Robust room creation/join logic without duplicate key errors 
-
-## Database Setup and Fixes
-
-If you encounter issues with room joining, matchmaking, or user presence, run the SQL script in `scripts/algomate-db-fix.sql` in your Supabase SQL Editor. This script:
-
-1. Fixes room joining via code by ensuring proper RLS policies
-2. Enables matchmaking functionality with proper queue management
-3. Implements user presence tracking with automatic cleanup
-4. Creates helper functions for room operations and matchmaking
-
-To apply the fix:
-1. Open your Supabase project dashboard
-2. Go to SQL Editor
-3. Copy the contents of `scripts/algomate-db-fix.sql`
-4. Run the script
-5. Restart your application
-
-The script handles all necessary table modifications, policy updates, and function creations to make the platform work correctly. 
+app/                 pages and API routes (/api/run, /api/health)
+components/          UI: editor, workspace, chat, video, problem list, dashboard…
+lib/                 Supabase client, auth, problem loading, judge client, helpers
+lib/collab/          room connection (Yjs over Realtime) and the Monaco binding
+lib/rtc.ts           WebRTC video call
+lib/runner/          server judge: harness per language, runners, comparison
+data/problems/       problem definitions (source of truth)
+supabase/            database schema and seed data
+```

@@ -1,0 +1,34 @@
+'use client';
+// Browser Supabase client (one per tab).
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+let client: SupabaseClient | null = null;
+
+export function isSupabaseConfigured(): boolean {
+  return !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+}
+
+export function supabase(): SupabaseClient {
+  if (client) return client;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) throw new Error('Supabase is not configured (NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY).');
+  client = createClient(url, key, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+    realtime: { params: { eventsPerSecond: 40 } },
+  });
+  return client;
+}
+
+/** Human-friendly text for Supabase / network errors. */
+export function errorText(e: unknown, fallback = 'Something went wrong. Please try again.'): string {
+  if (!e) return fallback;
+  const msg = typeof e === 'string' ? e : (e as { message?: string }).message;
+  if (!msg) return fallback;
+  if (/failed to fetch|network/i.test(msg)) return 'Network problem. Check your connection and try again.';
+  if (/invalid login credentials/i.test(msg)) return 'Wrong email or password.';
+  if (/user already registered/i.test(msg)) return 'An account with this email already exists. Sign in instead.';
+  if (/rate limit/i.test(msg)) return 'Too many attempts. Please wait a minute and try again.';
+  if (/password should be at least/i.test(msg)) return 'Password must be at least 6 characters.';
+  return msg;
+}
