@@ -74,6 +74,9 @@ export function EmailCodeForm({ onDone, compact }: { onDone: () => void; compact
     } catch (err) {
       fail(err);
       setBusy(false);
+      // Start over with empty boxes so the next try is a clean code
+      setCode('');
+      lastTried.current = '';
     }
   };
 
@@ -219,6 +222,11 @@ export function CodeInput({ value, onChange, disabled, invalid }: { value: strin
     // focus the first empty box when the step opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // After the boxes are cleared (wrong code), go back to the first one once they are enabled again
+  useEffect(() => {
+    if (!value && !disabled) refs.current[0]?.focus();
+  }, [value, disabled]);
 
   // The code is kept without gaps: writing past the end appends
   const setFrom = (index: number, digits: string) => {
