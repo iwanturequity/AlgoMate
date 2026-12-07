@@ -15,7 +15,8 @@ export function supabase(): SupabaseClient {
   if (!url || !key) throw new Error('Supabase is not configured (NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY).');
   client = createClient(url, key, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
-    realtime: { params: { eventsPerSecond: 40 } },
+    // worker: heartbeats run in a Web Worker so background tabs (throttled timers) stay connected
+    realtime: { params: { eventsPerSecond: 40 }, worker: true },
   });
   return client;
 }

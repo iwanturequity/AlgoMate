@@ -66,7 +66,19 @@ export class RoomConnection {
   private retries = 0;
   private reopenTimer: ReturnType<typeof setTimeout> | null = null;
   private onVisibility = () => {
-    if (document.visibilityState === 'hidden') void this.save();
+    if (document.visibilityState === 'hidden') {
+      void this.save();
+      return;
+    }
+    // Back in the foreground: if the channel dropped while the tab was asleep, rejoin right away
+    const ch = this.channel;
+    if (!this.destroyed && ch && ch.state !== 'joined' && ch.state !== 'joining') {
+      this.retries = 0;
+      this.setStatus('reconnecting');
+      this.scheduleReopen();
+    } else if (this.status === 'connected') {
+      this.requestSync();
+    }
   };
 
   constructor(readonly roomId: string, readonly self: SelfInfo) {
