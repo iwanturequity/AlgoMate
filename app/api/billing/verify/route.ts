@@ -1,6 +1,7 @@
 // POST /api/billing/verify – confirm a finished Razorpay checkout and turn on Pro.
 import { NextResponse } from 'next/server';
 import { adminDb, jsonError, requireUser } from '@/lib/server/supabase';
+import { logBillingEvent } from '@/lib/server/admin';
 import { fetchSubscription, noteUserId, RazorpayError, razorpayConfigured, saveSubscription, verifyCheckoutSignature } from '@/lib/server/razorpay';
 
 export const runtime = 'nodejs';
@@ -31,6 +32,13 @@ export async function POST(req: Request) {
     const sub = await fetchSubscription(subscriptionId);
     if (noteUserId(sub) !== user.id) return jsonError(403, 'This payment belongs to a different account.');
     await saveSubscription(db, user.id, sub, { paymentVerified: true, cancelAtPeriodEnd: false });
+    await logBillingEvent(db, {
+      userId: user.id,
+      kind: 'checkout.verified',
+      summary: 'Paid for Pro at checkout',
+      detail: { subscription_id: subscriptionId, payment_id: paymentId, email: user.email ?? null },
+      externalId: `verify:${paymentId}`,
+    });
     return NextResponse.json({ ok: true, status: sub.status }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     if (e instanceof RazorpayError) {

@@ -203,6 +203,21 @@ export function PlanCard({ access, onChange }: { access: MatchAccess; onChange: 
   const [confirming, setConfirming] = useState(false);
   const until = access.current_period_end ? formatDate(access.current_period_end) : null;
 
+  // Pro given by the AlgoMate team, with no paid subscription behind it
+  if (access.subscribed && access.comp && access.paid === false) {
+    return (
+      <div className="card p-5">
+        <div className="flex items-center gap-2 text-sm font-medium text-white">
+          <Crown className="h-4 w-4 text-amber-300" /> AlgoMate Pro <span className="text-xs font-normal text-fuchsia-200">· complimentary</span>
+        </div>
+        <p className="mt-1 text-sm text-slate-400">
+          Unlimited matchmaking, free of charge.{' '}
+          {access.comp_lifetime ? 'Yours for life.' : access.comp_expires_at ? `Active until ${formatDate(access.comp_expires_at)}.` : ''}
+        </p>
+      </div>
+    );
+  }
+
   if (access.subscribed) {
     return (
       <div className="card p-5">

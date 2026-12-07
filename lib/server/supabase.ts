@@ -5,6 +5,10 @@ import { NextResponse } from 'next/server';
 let anonClient: SupabaseClient | null = null;
 let adminClient: SupabaseClient | null | undefined;
 
+// Next.js caches fetch() in GET route handlers; database reads must always be fresh
+const noStoreFetch: typeof fetch = (input, init) => fetch(input, { ...init, cache: 'no-store' });
+const serverOptions = { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: noStoreFetch } };
+
 function supabaseUrl() {
   return process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 }
@@ -13,7 +17,7 @@ export function anonDb(): SupabaseClient | null {
   const url = supabaseUrl();
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
-  anonClient ??= createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  anonClient ??= createClient(url, key, serverOptions);
   return anonClient;
 }
 
@@ -22,7 +26,7 @@ export function adminDb(): SupabaseClient | null {
   if (adminClient !== undefined) return adminClient;
   const url = supabaseUrl();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  adminClient = url && key ? createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
+  adminClient = url && key ? createClient(url, key, serverOptions) : null;
   return adminClient;
 }
 

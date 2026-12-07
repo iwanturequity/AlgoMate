@@ -2,8 +2,9 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Code2, Crown, LayoutDashboard, ListChecks, LogOut, Menu, Users, X } from 'lucide-react';
+import { Code2, Crown, LayoutDashboard, ListChecks, LogOut, Menu, ShieldCheck, Users, X } from 'lucide-react';
 import { displayName, useAuth } from '@/lib/auth';
+import { supabase } from '@/lib/supabase';
 import { Avatar } from './ui';
 
 const LINKS = [
@@ -35,9 +36,35 @@ export function Navbar() {
     return () => document.removeEventListener('mousedown', onDown);
   }, [menu]);
 
-  // The room page is a full-screen workspace with its own header
+  // Show an "Admin portal" link to the owner (checked by the server when the menu first opens)
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  useEffect(() => {
+    setIsAdmin(null);
+  }, [user?.id]);
+  useEffect(() => {
+    if (!menu || isAdmin !== null || !user || isGuest) return;
+    let live = true;
+    supabase()
+      .auth.getSession()
+      .then(({ data }) => {
+        const token = data.session?.access_token;
+        if (!token) return;
+        return fetch('/api/admin/me', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }).then((r) => {
+          if (live) setIsAdmin(r.ok);
+        });
+      })
+      .catch(() => {
+        if (live) setIsAdmin(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [menu, isAdmin, user, isGuest]);
+
+  // The room page is a full-screen workspace with its own header; the admin portal has its own navigation
   const compact = pathname?.startsWith('/room/');
   const name = displayName(profile, user);
+  if (pathname?.startsWith('/admin')) return null;
 
   return (
     <header className={`sticky top-0 z-40 border-b border-ink-700/80 bg-ink-950/80 backdrop-blur ${compact ? 'hidden md:block' : ''}`}>
@@ -79,6 +106,11 @@ export function Navbar() {
                   <Link href="/dashboard" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-ink-800">
                     <LayoutDashboard className="h-4 w-4" /> Dashboard
                   </Link>
+                  {isAdmin && (
+                    <Link href="/admin" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-fuchsia-200 hover:bg-ink-800">
+                      <ShieldCheck className="h-4 w-4" /> Admin portal
+                    </Link>
+                  )}
                   {isGuest && (
                     <Link href="/login?upgrade=1" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-ink-800">
                       <Users className="h-4 w-4" /> Create a full account

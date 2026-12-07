@@ -1,6 +1,7 @@
 // POST /api/billing/cancel – stop renewals. Pro stays on until the end of the paid month.
 import { NextResponse } from 'next/server';
 import { adminDb, jsonError, requireUser } from '@/lib/server/supabase';
+import { logBillingEvent } from '@/lib/server/admin';
 import { cancelSubscription, RazorpayError, razorpayConfigured, saveSubscription } from '@/lib/server/razorpay';
 
 export const runtime = 'nodejs';
@@ -33,6 +34,12 @@ export async function POST(req: Request) {
       sub = await cancelSubscription(row.provider_subscription_id as string, false);
     }
     await saveSubscription(db, user.id, sub, { cancelAtPeriodEnd: true });
+    await logBillingEvent(db, {
+      userId: user.id,
+      kind: 'user_cancel',
+      summary: 'User turned off renewal',
+      detail: { subscription_id: sub.id, status: sub.status, email: user.email ?? null },
+    });
     return NextResponse.json({ ok: true, status: sub.status }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     if (e instanceof RazorpayError) {

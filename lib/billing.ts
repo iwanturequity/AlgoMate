@@ -15,6 +15,12 @@ export interface MatchAccess {
   status: string | null;
   current_period_end: string | null;
   cancel_at_period_end: boolean;
+  /** Has a paid Razorpay subscription with time left */
+  paid?: boolean;
+  /** Has complimentary Pro from an admin */
+  comp?: boolean;
+  comp_lifetime?: boolean;
+  comp_expires_at?: string | null;
 }
 
 export class BillingError extends Error {

@@ -47,6 +47,11 @@ async function call<T>(path: string, init?: { method?: string; body?: unknown })
   return body as T;
 }
 
+/** Read-only GET against the Razorpay API (used by the admin reports). */
+export function rzpGet<T>(path: string): Promise<T> {
+  return call<T>(path);
+}
+
 export function createSubscription(userId: string): Promise<RzpSubscription> {
   return call<RzpSubscription>('/subscriptions', {
     method: 'POST',
@@ -114,6 +119,13 @@ export async function saveSubscription(
   if (opts.paymentVerified && ['active', 'authenticated'].includes(sub.status)) {
     const provisional = Date.now() + 31 * 24 * 3600 * 1000;
     if (!periodEnd || new Date(periodEnd).getTime() < Date.now()) periodEnd = new Date(provisional).toISOString();
+  }
+  // A subscription that has ended (e.g. cancelled right away by an admin) gives no access after it ended
+  if (periodEnd && ['cancelled', 'completed', 'expired'].includes(sub.status)) {
+    const caps = [sub.ended_at ? sub.ended_at * 1000 : null];
+    if (!sub.ended_at && existing?.current_period_end) caps.push(new Date(existing.current_period_end as string).getTime());
+    const cap = Math.min(...caps.filter((c): c is number => typeof c === 'number' && !Number.isNaN(c)));
+    if (Number.isFinite(cap) && cap < new Date(periodEnd).getTime()) periodEnd = new Date(cap).toISOString();
   }
   const row = {
     user_id: userId,
