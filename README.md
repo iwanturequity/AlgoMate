@@ -102,7 +102,7 @@ npm run dev                  # http://localhost:3000
 | `RAZORPAY_PLAN_ID` | server | The monthly Pro plan |
 | `RAZORPAY_WEBHOOK_SECRET` | server | Secret of the webhook at `/api/billing/webhook` (events `subscription.*`) |
 | `NEXT_PUBLIC_PRO_PRICE_INR` | browser | Price shown on the site (default 99) |
-| `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_LEGAL_NAME`, `NEXT_PUBLIC_CONTACT_ADDRESS` | browser | Shown on the contact and policy pages |
+| `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_LEGAL_NAME`, `NEXT_PUBLIC_CONTACT_ADDRESS`, `NEXT_PUBLIC_CONTACT_PHONE` | browser | Shown on the contact and policy pages (legal name must match your Razorpay business name) |
 | `TURN_URLS` + `TURN_USERNAME` + `TURN_CREDENTIAL` (or `TURN_SHARED_SECRET`) | server | TURN relay for video on strict networks. Metered and Cloudflare are also supported, see `.env.example` |
 
 ## Problems
