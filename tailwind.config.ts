@@ -1,49 +1,44 @@
-import type { Config } from 'tailwindcss'
+import type { Config } from 'tailwindcss';
 
 const config: Config = {
-  content: [
-    './pages/**/*.{js,ts,jsx,tsx,mdx}',
-    './components/**/*.{js,ts,jsx,tsx,mdx}',
-    './app/**/*.{js,ts,jsx,tsx,mdx}',
-  ],
+  content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}', './lib/**/*.{ts,tsx}'],
   theme: {
     extend: {
-      fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-      },
       colors: {
-        primary: {
-          50: '#f0f9ff',
-          100: '#e0f2fe',
-          200: '#bae6fd',
-          300: '#7dd3fc',
-          400: '#38bdf8',
-          500: '#0ea5e9',
-          600: '#0284c7',
-          700: '#0369a1',
-          800: '#075985',
-          900: '#0c4a6e',
-          950: '#082f49',
+        ink: {
+          950: '#07080c',
+          900: '#0b0d13',
+          850: '#10131b',
+          800: '#151924',
+          700: '#1d2230',
+          600: '#2a3142',
+          500: '#3a4358',
         },
-        dark: {
-          100: '#0A101F',
-          200: '#0F172A',
-          300: '#1E293B',
-          400: '#334155',
-          500: '#475569',
+        brand: {
+          300: '#a5b4fc',
+          400: '#818cf8',
+          500: '#6366f1',
+          600: '#4f46e5',
         },
       },
-      backgroundImage: {
-        'blue-spotlight': 'radial-gradient(circle at center, rgba(0, 76, 255, 0.15) 0%, #000000 80%)',
+      fontFamily: {
+        sans: ['var(--font-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+      },
+      boxShadow: {
+        glow: '0 0 0 1px rgba(129,140,248,0.25), 0 8px 40px -12px rgba(99,102,241,0.45)',
+      },
+      keyframes: {
+        'fade-up': { '0%': { opacity: '0', transform: 'translateY(8px)' }, '100%': { opacity: '1', transform: 'none' } },
+        pulseRing: { '0%': { transform: 'scale(0.9)', opacity: '0.7' }, '100%': { transform: 'scale(1.8)', opacity: '0' } },
       },
       animation: {
-        'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-      },
-      backdropBlur: {
-        xs: '2px',
+        'fade-up': 'fade-up 0.4s ease-out both',
+        'pulse-ring': 'pulseRing 1.6s cubic-bezier(0.2,0.6,0.4,1) infinite',
       },
     },
   },
   plugins: [],
-}
-export default config 
+};
+
+export default config;

@@ -1,31 +1,32 @@
-const withRemoveImports = require('next-remove-imports')();
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  swcMinify: true,
-  experimental: {
-    externalDir: true,
+  poweredByHeader: false,
+  async redirects() {
+    return [
+      { source: '/questions', destination: '/problems', permanent: true },
+      { source: '/find-match', destination: '/match', permanent: true },
+      { source: '/features', destination: '/#features', permanent: true },
+      { source: '/how-it-works', destination: '/#how-it-works', permanent: true },
+      { source: '/pricing', destination: '/', permanent: false },
+    ];
   },
-  // Disable image optimization for Monaco Editor SVGs
-  images: {
-    unoptimized: true,
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), display-capture=(self)' },
+        ],
+      },
+      {
+        source: '/problems/:path*.json',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=300, stale-while-revalidate=86400' }],
+      },
+    ];
   },
-  // Webpack config to ignore specific modules in SSR
-  webpack: (config, { isServer }) => {
-    // If on the server side, add these modules to the externals
-    if (isServer) {
-      // Add modules that should be treated as external during SSR
-      const serverExternals = config.externals || [];
-      config.externals = [
-        ...serverExternals,
-        'monaco-editor',
-        'y-monaco',
-      ];
-    }
-    
-    return config;
-  },
-}
+};
 
-module.exports = withRemoveImports(nextConfig) 
+module.exports = nextConfig;
