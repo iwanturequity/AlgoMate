@@ -44,13 +44,8 @@ export default function LoginPage() {
   };
   
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-dark-100 to-dark-200 p-4">
-      <motion.div 
-        className="glass-panel max-w-md w-full p-8"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-      >
+    <div className="flex items-center justify-center min-h-screen">
+      <div className="max-w-md w-full p-8">
         <Link href="/" className="inline-flex items-center mb-8 text-primary-400">
           <ArrowRight className="w-4 h-4 rotate-180 mr-2" />
           Back to home
@@ -112,7 +107,7 @@ export default function LoginPage() {
             </button>
           </div>
         )}
-      </motion.div>
+      </div>
     </div>
   );
 } 

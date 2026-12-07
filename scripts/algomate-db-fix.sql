@@ -1,21 +1,34 @@
 -- Comprehensive fix for room joining, matchmaking, and user presence
 -- Run this script in the Supabase SQL Editor
 
+-- AlgoMate Platform - Complete Database Fix
+-- Fixes issues with:
+--  1. Room joining via code
+--  2. Matchmaking functionality
+--  3. User presence tracking
+--  4. RLS policies for proper authorization
+-- Run this script in the Supabase SQL Editor
+
 -- 1. First, ensure tables have the right structure
+ALTER TABLE rooms
+  ADD COLUMN IF NOT EXISTS participants UUID[] DEFAULT '{}';
+  
+ALTER TABLE rooms
+  ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true;
+  
+ALTER TABLE rooms
+  ADD COLUMN IF NOT EXISTS question_id UUID;
+  
+ALTER TABLE rooms
+  ADD COLUMN IF NOT EXISTS language VARCHAR;
+
+-- Only add foreign key if it doesn't exist
 DO $$
 BEGIN
-  -- Modify rooms table to ensure it has the right structure
-  ALTER TABLE rooms
-    ADD COLUMN IF NOT EXISTS participants UUID[] DEFAULT '{}',
-    ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT true,
-    ADD COLUMN IF NOT EXISTS question_id UUID,
-    ADD COLUMN IF NOT EXISTS language VARCHAR;
-
-  -- Add foreign key for question_id if it doesn't exist
   IF NOT EXISTS (
     SELECT 1 
-    FROM information_schema.constraint_column_usage 
-    WHERE table_name = 'rooms' AND column_name = 'question_id'
+    FROM information_schema.table_constraints
+    WHERE constraint_name = 'fk_question_id' AND table_name = 'rooms'
   ) THEN
     ALTER TABLE rooms
       ADD CONSTRAINT fk_question_id FOREIGN KEY (question_id) REFERENCES questions(id);
@@ -55,17 +68,14 @@ BEGIN
 END $$;
 
 -- 4. Create proper policies for room access
--- Allow users to view rooms they're part of OR rooms they're trying to join
 CREATE POLICY "Allow users to view rooms"
   ON rooms FOR SELECT
   USING (true);  -- Allow viewing all rooms for joining
 
--- Allow users to create rooms
 CREATE POLICY "Allow users to create rooms"
   ON rooms FOR INSERT
   WITH CHECK (auth.uid() = host_user_id);
 
--- Allow users to update rooms they're part of
 CREATE POLICY "Allow users to update rooms"
   ON rooms FOR UPDATE
   USING (
@@ -80,23 +90,19 @@ CREATE POLICY "Allow users to update rooms"
   );
 
 -- 5. Fix match queue policies
--- Allow users to view all entries for matchmaking
 CREATE POLICY "Allow users to view all match queue entries"
   ON match_queue FOR SELECT
   USING (true);
 
--- Allow users to add themselves to queue
 CREATE POLICY "Allow users to add themselves to match queue"
   ON match_queue FOR INSERT
   WITH CHECK (auth.uid() = user_id);
 
--- Allow users to remove themselves from queue
 CREATE POLICY "Allow users to remove themselves from match queue"
   ON match_queue FOR DELETE
   USING (auth.uid() = user_id);
 
 -- 6. Fix user presence policies
--- Allow users to view presence for rooms they're part of
 CREATE POLICY "Allow users to view presence in rooms they're part of"
   ON user_presence FOR SELECT
   USING (EXISTS (
@@ -105,7 +111,6 @@ CREATE POLICY "Allow users to view presence in rooms they're part of"
     AND (rooms.host_user_id = auth.uid() OR auth.uid() = ANY(rooms.participants))
   ));
 
--- Allow users to update their own presence
 CREATE POLICY "Allow users to insert their presence"
   ON user_presence FOR INSERT
   WITH CHECK (auth.uid() = user_id);
@@ -187,6 +192,54 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+-- Create function to create a room
+CREATE OR REPLACE FUNCTION create_room(
+  p_room_id VARCHAR,
+  p_host_user_id UUID
+)
+RETURNS JSONB AS $$
+BEGIN
+  -- Check if room already exists
+  IF EXISTS (SELECT 1 FROM rooms WHERE id = p_room_id) THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'Room already exists'
+    );
+  END IF;
+
+  -- Create the room
+  INSERT INTO rooms (
+    id,
+    host_user_id,
+    participants,
+    created_at,
+    is_active
+  ) VALUES (
+    p_room_id,
+    p_host_user_id,
+    ARRAY[p_host_user_id],
+    NOW(),
+    true
+  );
+
+  -- Add host to user_presence
+  INSERT INTO user_presence (user_id, room_id, last_active)
+  VALUES (p_host_user_id, p_room_id, NOW())
+  ON CONFLICT (user_id, room_id)
+  DO UPDATE SET last_active = NOW();
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'message', 'Room created successfully'
+  );
+EXCEPTION WHEN OTHERS THEN
+  RETURN jsonb_build_object(
+    'success', false,
+    'error', SQLERRM
+  );
+END;
+$$ LANGUAGE plpgsql;
+
 -- 9. Create function to find match and create room
 CREATE OR REPLACE FUNCTION find_match_for_user(user_id_param UUID)
 RETURNS JSONB AS $$
@@ -247,31 +300,102 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- 10. Create function to update user presence
+-- 10. Create function to sync presence from rooms table
+CREATE OR REPLACE FUNCTION sync_room_participants_to_presence()
+RETURNS TRIGGER AS $$
+DECLARE
+  participant_id UUID;
+BEGIN
+  -- For each participant in the room, ensure they have a presence record
+  IF NEW.participants IS NOT NULL THEN
+    FOREACH participant_id IN ARRAY NEW.participants
+    LOOP
+      INSERT INTO user_presence (user_id, room_id, last_active)
+      VALUES (participant_id, NEW.id, NOW())
+      ON CONFLICT (user_id, room_id)
+      DO UPDATE SET last_active = NOW();
+    END LOOP;
+  END IF;
+  
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+-- 11. Create a trigger on the rooms table to sync participants to presence
+DROP TRIGGER IF EXISTS sync_room_participants_trigger ON rooms;
+CREATE TRIGGER sync_room_participants_trigger
+AFTER INSERT OR UPDATE OF participants ON rooms
+FOR EACH ROW
+EXECUTE FUNCTION sync_room_participants_to_presence();
+
+-- 12. Create function to update user presence with heartbeat
+CREATE OR REPLACE FUNCTION update_user_presence_with_heartbeat(
+  p_user_id UUID,
+  p_room_id VARCHAR
+)
+RETURNS VOID AS $$
+BEGIN
+  -- Update user presence
+  INSERT INTO user_presence (user_id, room_id, last_active)
+  VALUES (p_user_id, p_room_id, NOW())
+  ON CONFLICT (user_id, room_id)
+  DO UPDATE SET last_active = NOW();
+  
+  -- Also ensure the user is in the room's participants array
+  UPDATE rooms
+  SET participants = array_append(participants, p_user_id)
+  WHERE id = p_room_id AND NOT (p_user_id = ANY(participants));
+END;
+$$ LANGUAGE plpgsql;
+
+-- Create backward compatibility alias
 CREATE OR REPLACE FUNCTION update_user_presence(
   p_user_id UUID,
   p_room_id VARCHAR
 )
 RETURNS VOID AS $$
 BEGIN
-  INSERT INTO user_presence (user_id, room_id, last_active)
-  VALUES (p_user_id, p_room_id, NOW())
-  ON CONFLICT (user_id, room_id)
-  DO UPDATE SET last_active = NOW();
+  -- Call the new function
+  PERFORM update_user_presence_with_heartbeat(p_user_id, p_room_id);
+  RETURN;
 END;
 $$ LANGUAGE plpgsql;
 
--- 11. Create function to clean up stale presence
+-- 13. Create function to periodically clean up stale presence
+CREATE OR REPLACE FUNCTION cleanup_stale_presence_and_update_rooms()
+RETURNS void AS $$
+DECLARE
+  stale_record RECORD;
+BEGIN
+  -- Find stale presence records
+  FOR stale_record IN
+    SELECT user_id, room_id
+    FROM user_presence
+    WHERE last_active < NOW() - INTERVAL '5 minutes'
+  LOOP
+    -- Remove user from room participants array
+    UPDATE rooms
+    SET participants = array_remove(participants, stale_record.user_id)
+    WHERE id = stale_record.room_id AND stale_record.user_id = ANY(participants);
+    
+    -- Delete the presence record
+    DELETE FROM user_presence
+    WHERE user_id = stale_record.user_id AND room_id = stale_record.room_id;
+  END LOOP;
+END;
+$$ LANGUAGE plpgsql;
+
+-- For backward compatibility
 CREATE OR REPLACE FUNCTION cleanup_stale_presence()
 RETURNS void AS $$
 BEGIN
-  -- Remove presence records older than 5 minutes
-  DELETE FROM user_presence
-  WHERE last_active < NOW() - INTERVAL '5 minutes';
+  -- Call the new function
+  PERFORM cleanup_stale_presence_and_update_rooms();
+  RETURN;
 END;
 $$ LANGUAGE plpgsql;
 
--- 12. Create function to clean up stale match queue entries
+-- 14. Create function to clean up stale match queue entries
 CREATE OR REPLACE FUNCTION cleanup_stale_match_queue()
 RETURNS void AS $$
 BEGIN
@@ -281,27 +405,66 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- 13. Create cron job for cleanup (requires pg_cron extension)
+-- 15. Schedule the cleanup functions to run periodically
 DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_extension WHERE extname = 'pg_cron'
   ) THEN
     -- Remove existing jobs if they exist
-    PERFORM cron.unschedule('cleanup-stale-presence');
-    PERFORM cron.unschedule('cleanup-stale-match-queue');
+    BEGIN
+      PERFORM cron.unschedule('cleanup-stale-presence-and-update-rooms');
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
+    
+    BEGIN
+      PERFORM cron.unschedule('cleanup-stale-match-queue');
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
     
     -- Schedule cleanup jobs
-    PERFORM cron.schedule(
-      'cleanup-stale-presence',
-      '* * * * *',  -- Every minute
-      'SELECT cleanup_stale_presence()'
-    );
+    BEGIN
+      PERFORM cron.schedule(
+        'cleanup-stale-presence-and-update-rooms',
+        '* * * * *',  -- Every minute
+        'SELECT cleanup_stale_presence_and_update_rooms()'
+      );
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
     
-    PERFORM cron.schedule(
-      'cleanup-stale-match-queue',
-      '* * * * *',  -- Every minute
-      'SELECT cleanup_stale_match_queue()'
-    );
+    BEGIN
+      PERFORM cron.schedule(
+        'cleanup-stale-match-queue',
+        '* * * * *',  -- Every minute
+        'SELECT cleanup_stale_match_queue()'
+      );
+    EXCEPTION WHEN OTHERS THEN
+      NULL;
+    END;
   END IF;
+END $$;
+
+-- 16. Make sure the user_presence table is included in the Realtime publication
+DO $$
+BEGIN
+  -- Check if the publication exists
+  IF EXISTS (
+    SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime'
+  ) THEN
+    -- Add user_presence to the publication if not already included
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables 
+      WHERE pubname = 'supabase_realtime' AND tablename = 'user_presence'
+    ) THEN
+      ALTER PUBLICATION supabase_realtime ADD TABLE user_presence;
+    END IF;
+  ELSE
+    -- Create the publication if it doesn't exist
+    CREATE PUBLICATION supabase_realtime FOR TABLE rooms, match_queue, messages, user_presence, profiles;
+  END IF;
+EXCEPTION WHEN OTHERS THEN
+  NULL;
 END $$; 

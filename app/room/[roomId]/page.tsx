@@ -12,7 +12,7 @@ import { ArrowLeft, MessageCircle, Play, Clock, Check, X, ChevronDown, ChevronUp
 import Link from 'next/link';
 import { getRandomQuestion } from '@/lib/matchmaker';
 import { executeCode } from '@/lib/piston';
-import CodeEditor from '@/components/CodeEditor';
+// import CodeEditor from '@/components/CodeEditor';
 import ChatBox from '@/components/ChatBox';
 import QuestionPanel from '@/components/QuestionPanel';
 import CodeTerminal from '@/components/CodeTerminal';
@@ -396,29 +396,34 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
     try {
       if (!user) {
         console.error('No user found');
+        setError('Authentication required');
         return false;
       }
 
-      // Try to join the room using the new join_room function
+      console.log(`Attempting to join room ${roomId} as user ${user.id}`);
+
+      // Try to join the room using the enhanced join_room function
       const { data: joinResult, error: joinError } = await supabase
-        .rpc('join_room', {
+        .rpc('join_room_enhanced', {
           p_room_id: roomId,
           p_user_id: user.id
         });
 
       if (joinError) {
-        console.error('Error joining room:', joinError);
-        setError(joinError.message);
+        console.error('Error calling join_room_enhanced:', joinError);
+        setError(`Failed to join room: ${joinError.message}`);
         return false;
       }
 
-      if (!joinResult.success) {
-        console.error('Failed to join room:', joinResult.error);
-        setError(joinResult.error || 'Failed to join room');
+      if (!joinResult?.success) {
+        console.error('Failed to join room:', joinResult?.error);
+        setError(joinResult?.error || 'Failed to join room');
         return false;
       }
 
-      // Get room data
+      console.log('Successfully joined room:', joinResult.message);
+
+      // Get comprehensive room data with participant info
       const { data: rooms, error: roomError } = await supabase
         .from('rooms')
         .select(`
@@ -434,7 +439,7 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
         .single();
 
       if (roomError) {
-        console.error('Error fetching room:', roomError);
+        console.error('Error fetching room details:', roomError);
         setError('Error fetching room details');
         return false;
       }
@@ -445,21 +450,30 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
         return false;
       }
 
+      console.log('Room data loaded:', rooms);
       setRoomData(rooms);
 
-      // Get the other participants' info
+      // Get participant information
       if (rooms.participants && rooms.participants.length > 0) {
+        setParticipants(rooms.participants);
+        
+        // Find other participants (not the current user)
         const otherParticipants = rooms.participants.filter((id: string) => id !== user.id);
 
         if (otherParticipants.length > 0) {
           try {
-            const { data: profiles } = await supabase
+            const { data: profiles, error: profileError } = await supabase
               .from('profiles')
               .select('id, display_name, email, avatar_url')
               .in('id', otherParticipants);
 
-            if (profiles && profiles.length > 0) {
-              setPartnerName(profiles[0].display_name || profiles[0].email || 'Partner');
+            if (profileError) {
+              console.error('Error fetching participant profiles:', profileError);
+              // Non-critical, continue without partner name
+            } else if (profiles && profiles.length > 0) {
+              const partner = profiles[0];
+              setPartnerName(partner.display_name || partner.email || 'Partner');
+              console.log('Partner found:', partner.display_name || partner.email);
             }
           } catch (userError) {
             console.error('Error fetching partner info:', userError);
@@ -468,7 +482,7 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
         }
       }
 
-      // Update user presence
+      // Update user presence (non-critical)
       try {
         await supabase
           .rpc('update_user_presence', {
@@ -476,14 +490,14 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
             p_room_id: roomId
           });
       } catch (presenceError) {
-        console.error('Error updating presence:', presenceError);
+        console.warn('Warning: Error updating presence:', presenceError);
         // Non-critical error, continue
       }
 
       return true;
     } catch (error) {
-      console.error('Error in fetchRoomData:', error);
-      setError('An unexpected error occurred');
+      console.error('Unexpected error in fetchRoomData:', error);
+      setError('An unexpected error occurred while joining the room');
       return false;
     }
   };
@@ -509,7 +523,6 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
           
           try {
             // Try to fetch room one more time with admin access to make sure it truly doesn't exist
-            // This is a workaround to avoid creating duplicate rooms due to RLS
             const { count, error: countError } = await supabase
               .rpc('check_room_exists', { room_id_param: roomId });
             
@@ -524,26 +537,23 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
               return;
             }
             
-            // Create the room in the database
-            const { error } = await supabase
-              .from('rooms')
-              .insert([
-                {
-                  id: roomId,
-                  host_user_id: user.id,
-                  participants: [user.id],
-                  created_at: new Date().toISOString(),
-                }
-              ]);
+            // Create the room using RPC
+            const { data: createResult, error: createError } = await supabase
+              .rpc('create_room', {
+                p_room_id: roomId,
+                p_host_user_id: user.id
+              });
             
-            if (error) {
-              if (error.code === '23505') { // Unique violation error code
-                console.error('Room already exists (duplicate key error)');
-                setError('This room already exists. Please try again with a different room ID.');
-              } else {
-                console.error('Error creating room:', error);
-                setError('Error creating room: ' + error.message);
-              }
+            if (createError) {
+              console.error('Error creating room:', createError);
+              setError('Error creating room: ' + createError.message);
+              setLoading(false);
+              return;
+            }
+            
+            if (!createResult?.success) {
+              console.error('Failed to create room:', createResult?.error || 'Unknown error');
+              setError(createResult?.error || 'Failed to create room');
               setLoading(false);
               return;
             }
@@ -552,13 +562,6 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
             
             // Now try to fetch the room data again
             hasAccess = await fetchRoomData();
-            
-            if (!hasAccess) {
-              console.log('Still cannot access room after creation');
-              setError('Unable to access room after creation');
-              setLoading(false);
-              return;
-            }
           } catch (createError) {
             console.error('Error creating room:', createError);
             setError('Error creating room: ' + String(createError));
@@ -763,6 +766,37 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
     };
   }, [roomId, user, authLoading]);
   
+  // Add heartbeat mechanism for user presence
+  useEffect(() => {
+    if (!user || !roomId) return;
+    
+    console.log('Setting up presence heartbeat for user', user.id, 'in room', roomId);
+    
+    // Update presence immediately
+    const updatePresence = async () => {
+      try {
+        await supabase.rpc('update_user_presence_with_heartbeat', {
+          p_user_id: user.id,
+          p_room_id: roomId
+        });
+        console.log('Presence heartbeat sent');
+      } catch (error) {
+        console.error('Error updating presence:', error);
+      }
+    };
+    
+    // Call immediately
+    updatePresence();
+    
+    // Then set up interval (every 30 seconds)
+    const heartbeatInterval = setInterval(updatePresence, 30000);
+    
+    // Clean up
+    return () => {
+      clearInterval(heartbeatInterval);
+    };
+  }, [user, roomId]);
+  
   // Handle reconnection
   const handleReconnect = async () => {
     setReconnecting(true);
@@ -802,7 +836,7 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   };
 
   // Make sure CodeEditor uses dynamic import to avoid SSR issues
-  const CodeEditorWithNoSSR = useMemo(() => dynamic(() => import('@/components/CodeEditor'), { 
+  const CodeEditorWithNoSSR = useMemo(() => dynamic(() => import('../../../components/CodeEditor'), { 
     ssr: false,
     loading: () => (
       <div className="flex items-center justify-center h-full">
@@ -841,7 +875,7 @@ export default function RoomPage({ params }: { params: { roomId: string } }) {
   console.log("Rendering room with user:", user?.id);
   
   return (
-    <div className="flex flex-col h-screen bg-dark-200 overflow-hidden">
+    <div className="flex flex-col items-center justify-center min-h-screen">
       {/* Reconnection notification */}
       {reconnecting && (
         <div className="bg-yellow-100 border-b border-yellow-400 text-yellow-800 px-4 py-2 flex justify-between items-center">

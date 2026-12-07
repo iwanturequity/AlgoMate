@@ -6,23 +6,30 @@ import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
 import { supabase } from './supabaseClient';
 
-// Import Monaco and y-monaco only in browser context
+// Dynamic imports for browser-only modules - using async imports
 let MonacoBinding: any = null;
 let monaco: any = null;
+let monacoModulesLoaded = false;
 
-if (isBrowser) {
-  // Dynamic imports for browser-only modules
+// Async function to load Monaco modules
+const loadMonacoModules = async () => {
+  if (!isBrowser || monacoModulesLoaded) return;
+  
   try {
-    // These imports will only be executed on the client side
-    const monacoModule = require('monaco-editor');
-    const yMonacoModule = require('y-monaco');
+    // Use dynamic imports instead of require
+    const [monacoModule, yMonacoModule] = await Promise.all([
+      import('monaco-editor'),
+      import('y-monaco')
+    ]);
     
     MonacoBinding = yMonacoModule.MonacoBinding;
     monaco = monacoModule;
+    monacoModulesLoaded = true;
+    console.log('Monaco modules loaded successfully');
   } catch (error) {
-    console.error('Failed to load browser-only modules:', error);
+    console.error('Failed to load Monaco modules:', error);
   }
-}
+};
 
 // User colors for cursor highlighting
 const COLORS = [
@@ -41,6 +48,7 @@ export interface CollaborationBinding {
   binding?: any; // Changed from MonacoBinding type to any
   awareness: Awareness;
   disconnect: () => void;
+  cleanup: () => void; // Add cleanup function
   channel?: any;
   status: 'connecting' | 'connected' | 'disconnected';
   reconnect: () => Promise<void>;
@@ -84,6 +92,26 @@ interface IMonaco {
   [key: string]: any;
 }
 
+// Timeout manager for proper cleanup
+class TimeoutManager {
+  private timeouts = new Set<NodeJS.Timeout>();
+  
+  addTimeout(timeout: NodeJS.Timeout) {
+    this.timeouts.add(timeout);
+    return timeout;
+  }
+  
+  clearTimeout(timeout: NodeJS.Timeout) {
+    clearTimeout(timeout);
+    this.timeouts.delete(timeout);
+  }
+  
+  clearAll() {
+    this.timeouts.forEach(timeout => clearTimeout(timeout));
+    this.timeouts.clear();
+  }
+}
+
 declare global {
   interface DocumentEventMap {
     'awareness-updated': AwarenessUpdatedEvent;
@@ -107,6 +135,9 @@ export function createSharedDocument(
   
   // Track connection status
   let connectionStatus: 'connecting' | 'connected' | 'disconnected' = 'connecting';
+  
+  // Create timeout manager for proper cleanup
+  const timeoutManager = new TimeoutManager();
   
   // Use memoization to prevent recreating channel unnecessarily
   const channelId = `room-${roomId}-stable`;
@@ -137,7 +168,7 @@ export function createSharedDocument(
 
   // Handle updates more efficiently by debouncing the broadcast
   let pendingUpdates: Uint8Array[] = [];
-  let broadcastTimeout: any = null;
+  let broadcastTimeout: NodeJS.Timeout | null = null;
 
   const broadcastUpdates = () => {
     if (pendingUpdates.length === 0 || connectionStatus !== 'connected') return;
@@ -164,11 +195,12 @@ export function createSharedDocument(
       
       // Clear existing timeout
       if (broadcastTimeout) {
-        clearTimeout(broadcastTimeout);
+        timeoutManager.clearTimeout(broadcastTimeout);
+        broadcastTimeout = null;
       }
       
       // Schedule broadcast in 50ms (debounce)
-      broadcastTimeout = setTimeout(broadcastUpdates, 50);
+      broadcastTimeout = timeoutManager.addTimeout(setTimeout(broadcastUpdates, 50));
     }
   });
 
@@ -395,11 +427,33 @@ export function createSharedDocument(
     }
   };
   
+  // Cleanup function for proper resource management
+  const cleanup = () => {
+    try {
+      // Clear all timeouts
+      timeoutManager.clearAll();
+      
+      // Clear pending updates
+      pendingUpdates = [];
+      
+      // Disconnect from channel
+      disconnect();
+      
+      // Clear awareness states
+      awareness.getStates().clear();
+      
+      console.log('Cleanup completed for room', roomId);
+    } catch (error) {
+      console.error('Error during cleanup:', error);
+    }
+  };
+  
   // Return the document and functions to interact with it
   return {
     ydoc,
     awareness,
     disconnect,
+    cleanup,
     channel,
     status: connectionStatus,
     reconnect,
@@ -409,11 +463,14 @@ export function createSharedDocument(
 /**
  * Sets up Monaco editor collaboration using Y.js
  */
-export function setupMonacoCollaboration(
+export async function setupMonacoCollaboration(
   editor: IEditor,
   roomId: string,
   options: MonacoCollabOptions
-): CollaborationBinding {
+): Promise<CollaborationBinding> {
+  // Load Monaco modules if not already loaded
+  await loadMonacoModules();
+  
   // Create a shared document
   const collaboration = createSharedDocument(roomId);
   const { ydoc, awareness } = collaboration;
@@ -427,7 +484,7 @@ export function setupMonacoCollaboration(
   }
   
   // Create the Monaco binding
-  if (MonacoBinding) {
+  if (MonacoBinding && monacoModulesLoaded) {
     // Create the binding between Monaco and Y.js
     try {
       // Ensure the editor has a valid model before creating the binding
@@ -449,6 +506,8 @@ export function setupMonacoCollaboration(
     } catch (error) {
       console.error('Error creating Monaco binding:', error);
     }
+  } else {
+    console.warn('Monaco modules not loaded, collaboration may not work properly');
   }
   
   // Set up awareness (cursor presence)
@@ -466,15 +525,45 @@ export function setupMonacoCollaboration(
     lastActive: new Date().toISOString(),
   });
   
+  // Enhanced cleanup function that cleans up everything
+  const enhancedCleanup = () => {
+    // Clean up the binding
+    if (collaboration.binding) {
+      try {
+        collaboration.binding.destroy();
+      } catch (error) {
+        console.error('Error destroying Monaco binding:', error);
+      }
+    }
+    
+    // Clean up awareness
+    try {
+      awareness.destroy();
+    } catch (error) {
+      console.error('Error destroying awareness:', error);
+    }
+    
+    // Call original cleanup
+    collaboration.cleanup();
+  };
+  
   // Enhanced disconnect function that cleans up everything
   const enhancedDisconnect = () => {
     // Clean up the binding
     if (collaboration.binding) {
-      collaboration.binding.destroy();
+      try {
+        collaboration.binding.destroy();
+      } catch (error) {
+        console.error('Error destroying Monaco binding:', error);
+      }
     }
     
     // Clean up awareness
-    awareness.destroy();
+    try {
+      awareness.destroy();
+    } catch (error) {
+      console.error('Error destroying awareness:', error);
+    }
     
     // Disconnect from the channel
     collaboration.disconnect();
@@ -484,6 +573,7 @@ export function setupMonacoCollaboration(
   return {
     ...collaboration,
     disconnect: enhancedDisconnect,
+    cleanup: enhancedCleanup,
   };
 }
 

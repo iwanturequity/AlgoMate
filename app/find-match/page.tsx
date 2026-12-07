@@ -171,89 +171,91 @@ export default function FindMatch() {
   }
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-md">
-      <h1 className="text-2xl font-bold mb-6 text-center">Find a Match</h1>
-      
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
-        {status === 'idle' && (
-          <div className="text-center">
-            <p className="mb-6 text-gray-600 dark:text-gray-300">
-              Click the button below to find a partner for a coding interview session.
-            </p>
-            <button
-              onClick={startMatchmaking}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md transition-colors"
-            >
-              Start Matchmaking
-            </button>
-          </div>
-        )}
-
-        {status === 'searching' && (
-          <div className="text-center">
-            <div className="mb-6 flex flex-col items-center">
-              <LoadingSpinner />
-              <p className="mt-4 text-gray-600 dark:text-gray-300">
-                Searching for a match...
+    <div className="flex items-center justify-center min-h-screen">
+      <div className="container mx-auto px-4 py-8 max-w-md">
+        <h1 className="text-2xl font-bold mb-6 text-center">Find a Match</h1>
+        
+        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
+          {status === 'idle' && (
+            <div className="text-center">
+              <p className="mb-6 text-gray-600 dark:text-gray-300">
+                Click the button below to find a partner for a coding interview session.
               </p>
-              <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-                This may take a moment. You'll be automatically paired with another user.
-              </p>
+              <button
+                onClick={startMatchmaking}
+                className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md transition-colors"
+              >
+                Start Matchmaking
+              </button>
             </div>
-            <button
-              onClick={cancelMatchmaking}
-              className="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-md transition-colors"
-            >
-              Cancel
-            </button>
-          </div>
-        )}
+          )}
 
-        {status === 'timeout' && (
-          <div className="text-center">
-            <div className="mb-6">
-              <svg className="w-16 h-16 text-yellow-500 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-              </svg>
-              <h2 className="text-xl font-semibold mb-2">No Match Found</h2>
-              <p className="text-gray-600 dark:text-gray-300">
-                We couldn't find a match for you at this time. Please try again later.
-              </p>
+          {status === 'searching' && (
+            <div className="text-center">
+              <div className="mb-6 flex flex-col items-center">
+                <LoadingSpinner />
+                <p className="mt-4 text-gray-600 dark:text-gray-300">
+                  Searching for a match...
+                </p>
+                <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+                  This may take a moment. You'll be automatically paired with another user.
+                </p>
+              </div>
+              <button
+                onClick={cancelMatchmaking}
+                className="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-md transition-colors"
+              >
+                Cancel
+              </button>
             </div>
-            <button
-              onClick={retryMatchmaking}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md transition-colors"
-            >
-              Try Again
-            </button>
-          </div>
-        )}
+          )}
 
-        {status === 'error' && (
-          <div className="text-center">
-            <div className="mb-6">
-              <svg className="w-16 h-16 text-red-500 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-              </svg>
-              <h2 className="text-xl font-semibold mb-2">Error</h2>
-              <p className="text-gray-600 dark:text-gray-300">
-                {error || 'An error occurred during matchmaking.'}
-              </p>
+          {status === 'timeout' && (
+            <div className="text-center">
+              <div className="mb-6">
+                <svg className="w-16 h-16 text-yellow-500 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+                <h2 className="text-xl font-semibold mb-2">No Match Found</h2>
+                <p className="text-gray-600 dark:text-gray-300">
+                  We couldn't find a match for you at this time. Please try again later.
+                </p>
+              </div>
+              <button
+                onClick={retryMatchmaking}
+                className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md transition-colors"
+              >
+                Try Again
+              </button>
             </div>
-            <button
-              onClick={retryMatchmaking}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md transition-colors mr-2"
-            >
-              Try Again
-            </button>
-            <button
-              onClick={() => router.push('/dashboard')}
-              className="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-md transition-colors"
-            >
-              Back to Dashboard
-            </button>
-          </div>
-        )}
+          )}
+
+          {status === 'error' && (
+            <div className="text-center">
+              <div className="mb-6">
+                <svg className="w-16 h-16 text-red-500 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+                <h2 className="text-xl font-semibold mb-2">Error</h2>
+                <p className="text-gray-600 dark:text-gray-300">
+                  {error || 'An error occurred during matchmaking.'}
+                </p>
+              </div>
+              <button
+                onClick={retryMatchmaking}
+                className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md transition-colors mr-2"
+              >
+                Try Again
+              </button>
+              <button
+                onClick={() => router.push('/dashboard')}
+                className="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-md transition-colors"
+              >
+                Back to Dashboard
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

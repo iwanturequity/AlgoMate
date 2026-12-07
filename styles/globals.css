@@ -7,19 +7,14 @@
     --background: 222.2 84% 4.9%;
     --foreground: 210 40% 98%;
     --foreground-rgb: 255, 255, 255;
-    --background-start-rgb: 13, 17, 23;
-    --background-end-rgb: 8, 11, 14;
+  }
+
+  html {
+    @apply h-full;
   }
 
   body {
-    @apply bg-dark-200 text-gray-100 antialiased;
-    color: rgb(var(--foreground-rgb));
-    background: linear-gradient(
-        to bottom,
-        rgb(var(--background-start-rgb)),
-        rgb(var(--background-end-rgb))
-      )
-      fixed;
+    @apply min-h-screen w-full bg-black bg-blue-spotlight text-gray-200 antialiased overflow-x-hidden;
   }
 }
 

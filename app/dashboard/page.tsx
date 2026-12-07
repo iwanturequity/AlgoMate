@@ -132,14 +132,14 @@ export default function DashboardPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="flex items-center justify-center min-h-screen">
         <LoadingSpinner />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-dark-100 to-dark-200">
+    <div className="min-h-screen">
       <Navbar />
 
       <div className="container mx-auto pt-20 pb-10 px-4">
@@ -152,7 +152,7 @@ export default function DashboardPage() {
 
         {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <div className="glass-panel p-6">
+          <div className="p-6">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-gray-400 text-sm mb-1">Problems Solved</p>
@@ -164,7 +164,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="glass-panel p-6">
+          <div className="p-6">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-gray-400 text-sm mb-1">Rooms Created</p>
@@ -176,7 +176,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="glass-panel p-6">
+          <div className="p-6">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-gray-400 text-sm mb-1">Total Time</p>
@@ -188,7 +188,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="glass-panel p-6">
+          <div className="p-6">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-gray-400 text-sm mb-1">Last Active</p>
@@ -202,7 +202,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Recent Activity */}
-        <div className="glass-panel p-6 mb-8">
+        <div className="p-6 mb-8">
           <h2 className="text-xl font-bold mb-4">Recent Activity</h2>
 
           <div className="space-y-4">
@@ -252,7 +252,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Quick Actions */}
-        <div className="glass-panel p-6">
+        <div className="p-6">
           <h2 className="text-xl font-bold mb-4">Quick Actions</h2>
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

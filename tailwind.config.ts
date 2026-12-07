@@ -33,6 +33,9 @@ const config: Config = {
           500: '#475569',
         },
       },
+      backgroundImage: {
+        'blue-spotlight': 'radial-gradient(circle at center, rgba(0, 76, 255, 0.15) 0%, #000000 80%)',
+      },
       animation: {
         'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
       },

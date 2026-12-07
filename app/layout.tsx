@@ -17,7 +17,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} font-sans`}>
+      <body className={`${inter.variable} font-sans min-h-screen w-full bg-black bg-blue-spotlight text-white`}>
         <AuthProvider>
           {children}
         </AuthProvider>

@@ -41,6 +41,15 @@ export default function Navbar() {
                 <LayoutDashboard size={18} />
                 <span>Dashboard</span>
               </Link>
+              <Link href="/features" className="text-gray-300 hover:text-white transition-colors flex items-center gap-2">
+                <span>Features</span>
+              </Link>
+              <Link href="/how-it-works" className="text-gray-300 hover:text-white transition-colors flex items-center gap-2">
+                <span>How It Works</span>
+              </Link>
+              <Link href="/pricing" className="text-gray-300 hover:text-white transition-colors flex items-center gap-2">
+                <span>Pricing</span>
+              </Link>
             </div>
             
             <div className="relative">

@@ -194,3 +194,84 @@ If users experience issues with video calls:
 2. Check if their browser supports WebRTC (most modern browsers do)
 3. Try the "Open in New Tab" option if the embedded version fails
 4. For firewall issues, they may need to allow WebRTC traffic 
+
+## Database Fixes and RLS Policies
+
+AlgoMate uses Supabase's Row Level Security (RLS) policies to control access to data. The following fixes have been implemented to ensure proper functionality:
+
+### Room Joining and Access Control
+
+The platform now includes a comprehensive set of RLS policies and helper functions to manage room access:
+
+1. **Room Visibility**: All rooms are visible to users for joining purposes, but only participants can modify room data.
+
+2. **Safe Room Joining**: A `join_room` function handles all edge cases:
+   - Checks if the room exists
+   - Verifies if the user is already a participant
+   - Ensures the room isn't full (max 2 participants)
+   - Updates the participants array and user presence
+
+3. **Duplicate Room Prevention**: The `check_room_exists` function prevents creating duplicate rooms with the same ID.
+
+### Matchmaking System
+
+The matchmaking system has been improved with:
+
+1. **Queue Management**: Proper policies for the `match_queue` table allow users to add themselves and be visible to potential matches.
+
+2. **Match Creation**: The `find_match_for_user` function:
+   - Finds the oldest user in the queue
+   - Creates a new room with both users
+   - Removes both users from the queue
+   - Sets up user presence for both participants
+
+### User Presence Tracking
+
+User presence is now automatically tracked:
+
+1. **Sync Trigger**: A trigger on the `rooms` table automatically syncs participants to the `user_presence` table.
+
+2. **Heartbeat Updates**: The `update_user_presence_with_heartbeat` function allows periodic updates of user activity.
+
+3. **Cleanup**: Stale presence records are automatically cleaned up after 5 minutes of inactivity.
+
+### Applying the Fixes
+
+To apply all these fixes to your Supabase database:
+
+1. Navigate to the Supabase dashboard for your project
+2. Open the SQL Editor
+3. Copy the contents of `scripts/fix-final-clean.sql`
+4. Run the script in the SQL Editor
+
+This will:
+- Update table structures
+- Create necessary RLS policies
+- Add helper functions for room joining and matchmaking
+- Set up triggers for user presence tracking
+- Configure cleanup jobs for stale data
+
+After applying these fixes, the following issues will be resolved:
+- Room joining by code across different accounts
+- Matchmaking between users
+- User presence updates
+- Video call visibility for authorized participants
+- Robust room creation/join logic without duplicate key errors 
+
+## Database Setup and Fixes
+
+If you encounter issues with room joining, matchmaking, or user presence, run the SQL script in `scripts/algomate-db-fix.sql` in your Supabase SQL Editor. This script:
+
+1. Fixes room joining via code by ensuring proper RLS policies
+2. Enables matchmaking functionality with proper queue management
+3. Implements user presence tracking with automatic cleanup
+4. Creates helper functions for room operations and matchmaking
+
+To apply the fix:
+1. Open your Supabase project dashboard
+2. Go to SQL Editor
+3. Copy the contents of `scripts/algomate-db-fix.sql`
+4. Run the script
+5. Restart your application
+
+The script handles all necessary table modifications, policy updates, and function creations to make the platform work correctly. 

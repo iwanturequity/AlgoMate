@@ -173,7 +173,7 @@ export default function QuestionsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-dark-100 to-dark-200">
+    <div className="flex items-center justify-center min-h-screen">
       <Navbar />
       
       <main className="container mx-auto pt-20 pb-10 px-4">
@@ -231,43 +231,41 @@ export default function QuestionsPage() {
         {filteredQuestions.length > 0 ? (
           <div className="flex flex-col gap-4">
             {filteredQuestions.map((question) => (
-              <div key={question.id} className="glass-panel">
-                <div className="p-4 flex flex-col md:flex-row justify-between">
-                  <div className="flex-grow">
-                    <div className="flex items-center gap-3 mb-2">
-                      <h3 className="text-lg font-medium">{question.title}</h3>
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                        question.difficulty === 'easy' 
-                          ? 'bg-green-600/20 text-green-400'
-                          : question.difficulty === 'medium'
-                            ? 'bg-yellow-600/20 text-yellow-400' 
-                            : 'bg-red-600/20 text-red-400'
-                      }`}>
-                        {question.difficulty}
-                      </span>
-                    </div>
-                    
-                    {/* Display category as a tag since Question type doesn't have tags */}
-                    {question.category && (
-                      <div className="flex flex-wrap gap-2">
-                        <span 
-                          className="bg-dark-400/40 text-gray-300 text-xs px-2 py-1 rounded-full"
-                        >
-                          {question.category}
-                        </span>
-                      </div>
-                    )}
+              <div className="glass-panel p-4 flex flex-col md:flex-row justify-between">
+                <div className="flex-grow">
+                  <div className="flex items-center gap-3 mb-2">
+                    <h3 className="text-lg font-medium">{question.title}</h3>
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                      question.difficulty === 'easy' 
+                        ? 'bg-green-600/20 text-green-400'
+                        : question.difficulty === 'medium'
+                          ? 'bg-yellow-600/20 text-yellow-400' 
+                          : 'bg-red-600/20 text-red-400'
+                    }`}>
+                      {question.difficulty}
+                    </span>
                   </div>
                   
-                  <div className="flex items-center mt-4 md:mt-0 md:ml-4">
-                    <button
-                      onClick={() => handleCreateRoom(question.id)}
-                      className="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-md flex items-center gap-2 transition-colors"
-                    >
-                      Start Interview
-                      <ArrowRight size={16} />
-                    </button>
-                  </div>
+                  {/* Display category as a tag since Question type doesn't have tags */}
+                  {question.category && (
+                    <div className="flex flex-wrap gap-2">
+                      <span 
+                        className="bg-dark-400/40 text-gray-300 text-xs px-2 py-1 rounded-full"
+                      >
+                        {question.category}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                
+                <div className="flex items-center mt-4 md:mt-0 md:ml-4">
+                  <button
+                    onClick={() => handleCreateRoom(question.id)}
+                    className="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-md flex items-center gap-2 transition-colors"
+                  >
+                    Start Interview
+                    <ArrowRight size={16} />
+                  </button>
                 </div>
               </div>
             ))}
@@ -284,7 +282,7 @@ export default function QuestionsPage() {
       {/* Join Room Modal */}
       {showJoinRoomModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="glass-panel max-w-md w-full p-6 rounded-lg">
+          <div className="max-w-md w-full p-6 rounded-lg">
             <h2 className="text-xl font-bold mb-4">Join Interview Room</h2>
             <p className="text-gray-400 mb-4">
               Enter the room ID shared by your interviewer or peer.
@@ -320,7 +318,7 @@ export default function QuestionsPage() {
       {/* Create Custom Room Modal */}
       {showCreateRoomModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="glass-panel max-w-md w-full p-6 rounded-lg">
+          <div className="max-w-md w-full p-6 rounded-lg">
             <h2 className="text-xl font-bold mb-4">Create New Room</h2>
             <p className="text-gray-400 mb-4">
               Create a custom interview room without a specific question.

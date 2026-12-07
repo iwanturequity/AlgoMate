@@ -3,10 +3,11 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowRight, Code, Users, Brain, Star } from 'lucide-react';
+import { ArrowRight, Code, Users, Brain, Star, ListOrdered, CheckCircle2, FileText } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import Navbar from '@/components/Navbar';
 import LoadingSpinner from '@/components/LoadingSpinner';
+import Footer from '@/components/Footer';
 
 export default function Home() {
   const { user, loading } = useAuth();
@@ -24,9 +25,8 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-dark-100 to-dark-200">
+    <div className="min-h-screen">
       <Navbar />
-      
       <main className="container mx-auto pt-20 pb-10 px-4">
         {/* Hero Section */}
         <div className="flex flex-col items-center text-center max-w-3xl mx-auto pt-10 pb-20">
@@ -68,7 +68,7 @@ export default function Home() {
           <h2 className="text-3xl font-bold text-center mb-12">Key Features</h2>
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="glass-panel p-6 flex flex-col items-center text-center">
+            <div className="p-6 flex flex-col items-center text-center">
               <div className="w-16 h-16 rounded-full bg-primary-600/20 flex items-center justify-center mb-4">
                 <Code size={28} className="text-primary-500" />
               </div>
@@ -78,7 +78,7 @@ export default function Home() {
               </p>
             </div>
             
-            <div className="glass-panel p-6 flex flex-col items-center text-center">
+            <div className="p-6 flex flex-col items-center text-center">
               <div className="w-16 h-16 rounded-full bg-primary-600/20 flex items-center justify-center mb-4">
                 <Brain size={28} className="text-primary-500" />
               </div>
@@ -88,7 +88,7 @@ export default function Home() {
               </p>
             </div>
             
-            <div className="glass-panel p-6 flex flex-col items-center text-center">
+            <div className="p-6 flex flex-col items-center text-center">
               <div className="w-16 h-16 rounded-full bg-primary-600/20 flex items-center justify-center mb-4">
                 <Users size={28} className="text-primary-500" />
               </div>
@@ -99,13 +99,48 @@ export default function Home() {
             </div>
           </div>
         </div>
+
+        {/* How It Works Section */}
+        <section className="py-16 mt-4">
+          <h2 className="text-3xl font-bold text-center mb-12">How It Works</h2>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-16">
+            <div className="bg-dark-200/80 rounded-xl shadow-lg p-8 flex flex-col items-center text-center min-h-[200px] hover:scale-[1.03] transition-transform duration-200">
+              <div className="w-16 h-16 rounded-full bg-primary-600/20 flex items-center justify-center mb-4 animate-fade-in">
+                <ListOrdered size={32} className="text-primary-500" />
+              </div>
+              <h2 className="text-xl font-bold mb-2">Describe Your Goal</h2>
+              <p className="text-gray-400">Tell AlgoMate what DSA topic or company you want to target.</p>
+            </div>
+            <div className="bg-dark-200/80 rounded-xl shadow-lg p-8 flex flex-col items-center text-center min-h-[200px] hover:scale-[1.03] transition-transform duration-200">
+              <div className="w-16 h-16 rounded-full bg-primary-600/20 flex items-center justify-center mb-4 animate-fade-in">
+                <Brain size={32} className="text-primary-500" />
+              </div>
+              <h2 className="text-xl font-bold mb-2">Peer Matching AI</h2>
+              <p className="text-gray-400">Our algorithm finds ideal partners and problems for your mock session.</p>
+            </div>
+            <div className="bg-dark-200/80 rounded-xl shadow-lg p-8 flex flex-col items-center text-center min-h-[200px] hover:scale-[1.03] transition-transform duration-200">
+              <div className="w-16 h-16 rounded-full bg-primary-600/20 flex items-center justify-center mb-4 animate-fade-in">
+                <CheckCircle2 size={32} className="text-primary-500" />
+              </div>
+              <h2 className="text-xl font-bold mb-2">Review Session</h2>
+              <p className="text-gray-400">After each session, get feedback and metrics.</p>
+            </div>
+            <div className="bg-dark-200/80 rounded-xl shadow-lg p-8 flex flex-col items-center text-center min-h-[200px] hover:scale-[1.03] transition-transform duration-200">
+              <div className="w-16 h-16 rounded-full bg-primary-600/20 flex items-center justify-center mb-4 animate-fade-in">
+                <FileText size={32} className="text-primary-500" />
+              </div>
+              <h2 className="text-xl font-bold mb-2">Build Your Blueprint</h2>
+              <p className="text-gray-400">Plan your prep using session analytics and track progress.</p>
+            </div>
+          </div>
+        </section>
         
         {/* Premium Subscription Section */}
         <div className="py-16">
           <h2 className="text-3xl font-bold text-center mb-12">Premium Subscriptions</h2>
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="glass-panel p-6 flex flex-col">
+            <div className="p-6 flex flex-col">
               <div className="text-center mb-6">
                 <h3 className="text-xl font-bold mb-2">Basic</h3>
                 <p className="text-4xl font-bold mb-2">Free</p>
@@ -141,7 +176,7 @@ export default function Home() {
               </Link>
             </div>
             
-            <div className="glass-panel p-6 flex flex-col relative">
+            <div className="p-6 flex flex-col relative">
               <div className="absolute -top-3 right-4 bg-primary-600 px-3 py-1 rounded-full text-sm font-medium">
                 Popular
               </div>
@@ -187,7 +222,7 @@ export default function Home() {
               </Link>
             </div>
             
-            <div className="glass-panel p-6 flex flex-col">
+            <div className="p-6 flex flex-col">
               <div className="text-center mb-6">
                 <h3 className="text-xl font-bold mb-2">Enterprise</h3>
                 <p className="text-4xl font-bold mb-2">$29.99<span className="text-lg font-normal">/mo</span></p>
@@ -236,7 +271,7 @@ export default function Home() {
           <h2 className="text-3xl font-bold text-center mb-12">What Our Users Say</h2>
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="glass-panel p-6">
+            <div className="p-6">
               <div className="flex items-center gap-1 mb-4">
                 <Star className="h-4 w-4 text-yellow-500" fill="#EAB308" />
                 <Star className="h-4 w-4 text-yellow-500" fill="#EAB308" />
@@ -258,7 +293,7 @@ export default function Home() {
               </div>
             </div>
             
-            <div className="glass-panel p-6">
+            <div className="p-6">
               <div className="flex items-center gap-1 mb-4">
                 <Star className="h-4 w-4 text-yellow-500" fill="#EAB308" />
                 <Star className="h-4 w-4 text-yellow-500" fill="#EAB308" />
@@ -280,7 +315,7 @@ export default function Home() {
               </div>
             </div>
             
-            <div className="glass-panel p-6">
+            <div className="p-6">
               <div className="flex items-center gap-1 mb-4">
                 <Star className="h-4 w-4 text-yellow-500" fill="#EAB308" />
                 <Star className="h-4 w-4 text-yellow-500" fill="#EAB308" />
@@ -321,12 +356,7 @@ export default function Home() {
           </div>
         </div>
       </main>
-      
-      <footer className="border-t border-gray-800/30 py-8">
-        <div className="container mx-auto px-4 text-center text-gray-400">
-          <p>© {new Date().getFullYear()} AlgoMate. All rights reserved.</p>
-        </div>
-      </footer>
+      <Footer />
     </div>
   );
 } 
