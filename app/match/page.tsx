@@ -9,7 +9,12 @@ export const metadata: Metadata = {
 
 export default function MatchPage() {
   return (
-    <RequireAuth title="Find a coding partner" reason="Pick a name and we will pair you with someone right away. No email needed.">
+    <RequireAuth
+      preferAccount
+      title="Find a coding partner"
+      reason="Matchmaking needs a free account. Your first 7 matches are free."
+      guestNote="Guests can practise solo and invite a friend with a link, but cannot use matchmaking."
+    >
       <MatchFinder />
     </RequireAuth>
   );

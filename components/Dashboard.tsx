@@ -8,6 +8,8 @@ import { loadProblemIndex, type ProblemSummary } from '@/lib/problems';
 import { VERDICT_LABEL, type Verdict } from '@/lib/api';
 import { langLabel } from '@/lib/languages';
 import { timeAgo } from '@/lib/format';
+import { useMatchAccess } from '@/lib/billing';
+import { PlanCard } from './Billing';
 import { Avatar, DifficultyBadge, EmptyState, ErrorBox, PageLoader, Spinner } from './ui';
 
 interface Stats {
@@ -47,6 +49,7 @@ export function Dashboard() {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
+  const { access, reload: reloadAccess } = useMatchAccess(!!user && !isGuest);
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -147,9 +150,9 @@ export function Dashboard() {
             <p className="mt-0.5 text-sm text-slate-400">
               {isGuest ? (
                 <>
-                  Guest account: your progress is saved in this browser.{' '}
+                  Guest account: progress is saved in this browser, and matchmaking is off.{' '}
                   <Link href="/login?upgrade=1" className="text-brand-300 hover:underline">
-                    Add an email to keep it
+                    Add an email to keep it and get 7 free matches
                   </Link>
                 </>
               ) : (
@@ -168,7 +171,13 @@ export function Dashboard() {
         </div>
       </div>
 
-      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {access && (
+        <div className="mt-6">
+          <PlanCard access={access} onChange={() => void reloadAccess(true)} />
+        </div>
+      )}
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard icon={<Trophy className="h-4 w-4" />} label="Problems solved" value={stats.solved} sub={index.length ? `of ${index.length}` : undefined} />
         <StatCard icon={<CheckCircle2 className="h-4 w-4" />} label="Acceptance" value={`${acceptance}%`} sub={`${stats.accepted} / ${stats.submissions} submissions`} />
         <StatCard icon={<Video className="h-4 w-4" />} label="Sessions" value={stats.sessions} sub="rooms joined" />

@@ -20,7 +20,8 @@ export function LoginForm() {
   const next = safeNext(params.get('next'));
   const upgrade = params.get('upgrade') === '1';
   const { user, isGuest, loading, configured, signInWithPassword, signUp, upgradeGuest } = useAuth();
-  const [mode, setMode] = useState<Mode>('guest');
+  const initialMode = params.get('mode');
+  const [mode, setMode] = useState<Mode>(initialMode === 'signin' || initialMode === 'signup' ? initialMode : 'guest');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -44,7 +45,10 @@ export function LoginForm() {
 
   if (upgrade && isGuest) {
     return (
-      <Shell title="Keep your progress" subtitle="Add an email and password to your guest account. Everything you did so far stays.">
+      <Shell
+        title="Create your free account"
+        subtitle="Add an email and password to your guest account. Everything you did so far stays, and you get 7 free matches."
+      >
         <form
           className="space-y-3"
           onSubmit={async (e) => {
@@ -54,7 +58,7 @@ export function LoginForm() {
             try {
               const { needsConfirmation } = await upgradeGuest(email, password);
               if (needsConfirmation) setInfo('Check your inbox and click the link to confirm your email.');
-              else router.replace('/dashboard');
+              else router.replace(next);
             } catch (err) {
               setError(errorText(err));
             } finally {
@@ -100,7 +104,9 @@ export function LoginForm() {
       {mode === 'guest' ? (
         <>
           <GuestForm onDone={() => router.replace(next)} />
-          <p className="mt-3 text-center text-xs text-slate-500">Guest progress is kept in this browser. You can add an email later.</p>
+          <p className="mt-3 text-center text-xs text-slate-500">
+            Guests can practise solo and invite friends. Matchmaking needs a free account (7 free matches). You can add an email later.
+          </p>
         </>
       ) : (
         <form

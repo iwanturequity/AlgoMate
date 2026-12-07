@@ -8,7 +8,6 @@ const nextConfig = {
       { source: '/find-match', destination: '/match', permanent: true },
       { source: '/features', destination: '/#features', permanent: true },
       { source: '/how-it-works', destination: '/#how-it-works', permanent: true },
-      { source: '/pricing', destination: '/', permanent: false },
     ];
   },
   async headers() {

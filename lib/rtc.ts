@@ -1,8 +1,9 @@
 'use client';
 // 1:1 video call with WebRTC "perfect negotiation". Signalling goes through the room channel.
 import type { RtcSignal } from './collab/room-connection';
+import { supabase } from './supabase';
 
-function iceServers(): RTCIceServer[] {
+function defaultIceServers(): RTCIceServer[] {
   const servers: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
   const url = process.env.NEXT_PUBLIC_TURN_URL;
   if (url) {
@@ -13,6 +14,29 @@ function iceServers(): RTCIceServer[] {
     });
   }
   return servers;
+}
+
+let iceCache: { servers: RTCIceServer[]; expires: number } | null = null;
+
+/** Gets relay (TURN) servers from /api/turn so calls work on strict networks. Falls back to STUN. */
+async function loadIceServers(): Promise<RTCIceServer[]> {
+  if (iceCache && iceCache.expires > Date.now()) return iceCache.servers;
+  try {
+    const { data } = await supabase().auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) return defaultIceServers();
+    const res = await fetch('/api/turn', { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return defaultIceServers();
+    const body = (await res.json()) as { iceServers?: RTCIceServer[]; relay?: boolean; ttl?: number };
+    if (!Array.isArray(body.iceServers) || !body.iceServers.length) return defaultIceServers();
+    const servers = body.relay ? body.iceServers : [...body.iceServers, ...defaultIceServers().slice(1)];
+    // Refresh well before the credentials expire; retry soon when no relay came back
+    const life = body.relay ? Math.max(60, (body.ttl ?? 3600) - 600) * 1000 : 60_000;
+    iceCache = { servers, expires: Date.now() + life };
+    return servers;
+  } catch {
+    return defaultIceServers();
+  }
 }
 
 export type CallState = 'idle' | 'starting' | 'waiting' | 'connecting' | 'connected' | 'failed';
@@ -29,6 +53,7 @@ export class VideoCall {
   private pc: RTCPeerConnection | null = null;
   private makingOffer = false;
   private ignoreOffer = false;
+  private ice: RTCIceServer[] = defaultIceServers();
   private listeners = new Set<() => void>();
 
   constructor(
@@ -52,15 +77,23 @@ export class VideoCall {
   }
 
   async start(video = true): Promise<void> {
-    if (this.local) return;
+    if (this.local || this.state === 'starting') return;
     this.error = null;
     this.state = 'starting';
     this.emit();
+    const icePromise = loadIceServers();
     try {
-      this.local = await navigator.mediaDevices.getUserMedia({
+      const media = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
         video: video ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } } : false,
       });
+      this.ice = await icePromise;
+      if ((this.state as CallState) !== 'starting') {
+        // The call was left while we were waiting
+        media.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      this.local = media;
     } catch (e) {
       const name = (e as DOMException)?.name;
       this.error =
@@ -177,7 +210,7 @@ export class VideoCall {
   private createPeer() {
     this.pc?.close();
     this.remote = null;
-    const pc = new RTCPeerConnection({ iceServers: iceServers() });
+    const pc = new RTCPeerConnection({ iceServers: this.ice });
     this.pc = pc;
     this.makingOffer = false;
     this.ignoreOffer = false;

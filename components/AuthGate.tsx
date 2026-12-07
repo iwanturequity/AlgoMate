@@ -57,9 +57,23 @@ export function GuestForm({ onDone, cta = 'Continue as guest' }: { onDone?: () =
 }
 
 /** Shows a quick sign-in card instead of the children until the user is signed in. */
-export function RequireAuth({ children, title = 'Sign in to continue', reason }: { children: ReactNode; title?: string; reason?: string }) {
+export function RequireAuth({
+  children,
+  title = 'Sign in to continue',
+  reason,
+  preferAccount,
+  guestNote,
+}: {
+  children: ReactNode;
+  title?: string;
+  reason?: string;
+  /** Lead with "create account / sign in" and offer guest mode second. */
+  preferAccount?: boolean;
+  guestNote?: string;
+}) {
   const { user, loading, configured } = useAuth();
   const pathname = usePathname();
+  const next = encodeURIComponent(pathname || '/');
   if (!configured) {
     return (
       <div className="mx-auto max-w-md px-4 py-16">
@@ -69,6 +83,29 @@ export function RequireAuth({ children, title = 'Sign in to continue', reason }:
   }
   if (loading) return <PageLoader />;
   if (user) return <>{children}</>;
+  if (preferAccount) {
+    return (
+      <div className="flex flex-1 items-center justify-center px-4 py-16">
+        <div className="card w-full max-w-sm animate-fade-up p-6">
+          <h1 className="text-lg font-semibold text-white">{title}</h1>
+          {reason && <p className="mt-1 text-sm text-slate-400">{reason}</p>}
+          <div className="mt-5 grid gap-2">
+            <Link className="btn-primary w-full" href={`/login?mode=signup&next=${next}`}>
+              Create a free account
+            </Link>
+            <Link className="btn-secondary w-full" href={`/login?mode=signin&next=${next}`}>
+              Sign in
+            </Link>
+          </div>
+          <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
+            <span className="h-px flex-1 bg-ink-700" /> or continue as a guest <span className="h-px flex-1 bg-ink-700" />
+          </div>
+          {guestNote && <p className="mb-3 text-xs text-slate-400">{guestNote}</p>}
+          <GuestForm />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-1 items-center justify-center px-4 py-16">
       <div className="card w-full max-w-sm animate-fade-up p-6">
@@ -79,7 +116,7 @@ export function RequireAuth({ children, title = 'Sign in to continue', reason }:
         </div>
         <div className="mt-4 text-center text-sm text-slate-400">
           Have an account?{' '}
-          <Link className="text-brand-300 hover:underline" href={`/login?next=${encodeURIComponent(pathname || '/')}`}>
+          <Link className="text-brand-300 hover:underline" href={`/login?mode=signin&next=${next}`}>
             Sign in with email
           </Link>
         </div>

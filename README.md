@@ -17,8 +17,11 @@ code editor with a problem, and gives you a video call, chat and an instant judg
 - **343 problems** (97 easy, 218 medium, 28 hard): arrays, two pointers, sliding window, stacks, binary search,
   linked lists, trees, graphs, backtracking, dynamic programming, heaps, greedy, math and strings. Each has
   generated hidden tests that are checked against a reference solution.
-- **Guest mode**: start with just a name. Guests can add an email later and keep their progress.
-- **Dashboard**: solved count by difficulty, acceptance rate, recent sessions and submissions.
+- **Guest mode**: start with just a name to practise solo and invite friends. Matchmaking needs an account;
+  guests can add an email later and keep their progress.
+- **Plans**: every account gets 7 free matchmaking sessions. **Pro** (₹99/month, Razorpay Subscriptions) unlocks
+  unlimited matchmaking. Solo practice and invite-link rooms are always free.
+- **Dashboard**: plan and renewal date, solved count by difficulty, acceptance rate, recent sessions and submissions.
 
 ## Tech stack
 
@@ -27,8 +30,20 @@ code editor with a problem, and gives you a video call, chat and an instant judg
 | App | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS |
 | Data and auth | Supabase: Postgres with row-level security, RPC functions, anonymous + email sign-in |
 | Live sync | Supabase Realtime private channels (broadcast + presence) carrying Yjs updates |
-| Video | WebRTC with "perfect negotiation"; Google STUN, optional TURN |
+| Video | WebRTC with "perfect negotiation"; STUN plus a TURN relay served by `/api/turn` |
 | Judge | `/api/run` on the server: paiza.io → Wandbox fallback with retries, or your own Piston |
+| Payments | Razorpay Subscriptions: `/api/billing/*` (subscribe, verify, sync, cancel, webhook) |
+
+## Plans and payments
+
+- Limits are enforced in the database (`supabase/migrations/0002_plans_and_limits.sql`): `match_heartbeat` returns
+  `guest` for anonymous accounts and `limit` after 7 matches unless `is_subscribed()` is true.
+- Only the server writes the `subscriptions` table (service role), after it checks Razorpay's signature.
+- Flow: `/api/billing/subscribe` creates (or reuses) a subscription → Razorpay Checkout → `/api/billing/verify`
+  checks the payment signature and turns on Pro. Renewals and cancellations arrive by webhook
+  (`/api/billing/webhook`), and `/api/billing/sync` re-reads the subscription when a page loads, so a missed webhook is fixed.
+- Cancelling stops renewals; Pro stays on until the end of the paid month.
+- Going live: finish Razorpay KYC, switch to live keys, create the plan in live mode, and add the webhook in live mode.
 
 ## How the judge works
 
@@ -59,7 +74,8 @@ npm run dev                  # http://localhost:3000
 ### Supabase setup
 
 1. Create a project at https://supabase.com.
-2. In the SQL editor, run `supabase/migrations/0001_init.sql`, then `supabase/seed/problems.sql`.
+2. In the SQL editor, run `supabase/migrations/0001_init.sql`, `supabase/migrations/0002_plans_and_limits.sql`,
+   then `supabase/seed/problems.sql`.
 3. Authentication → Sign In / Providers: turn on **Anonymous sign-ins** (guest mode) and **Email**.
    Turning off "Confirm email" lets people sign up without waiting for an email.
 4. Authentication → URL configuration: set the Site URL to your domain and add `http://localhost:3000/**`
@@ -75,7 +91,12 @@ npm run dev                  # http://localhost:3000
 | `SUPABASE_SERVICE_ROLE_KEY` | server only | Saves submissions and rate-limits runs. Never expose it. |
 | `NEXT_PUBLIC_SITE_URL` | browser | Public address, used for links and metadata |
 | `PISTON_API_URL` | server | Optional: your Piston execute URL, e.g. `http://host:2000/api/v2/execute` |
-| `NEXT_PUBLIC_TURN_URL`, `NEXT_PUBLIC_TURN_USERNAME`, `NEXT_PUBLIC_TURN_CREDENTIAL` | browser | Optional TURN relay for video on strict networks |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | server | Razorpay API keys (test or live) |
+| `RAZORPAY_PLAN_ID` | server | The monthly Pro plan |
+| `RAZORPAY_WEBHOOK_SECRET` | server | Secret of the webhook at `/api/billing/webhook` (events `subscription.*`) |
+| `NEXT_PUBLIC_PRO_PRICE_INR` | browser | Price shown on the site (default 99) |
+| `NEXT_PUBLIC_CONTACT_EMAIL`, `NEXT_PUBLIC_LEGAL_NAME`, `NEXT_PUBLIC_CONTACT_ADDRESS` | browser | Shown on the contact and policy pages |
+| `TURN_URLS` + `TURN_USERNAME` + `TURN_CREDENTIAL` (or `TURN_SHARED_SECRET`) | server | TURN relay for video on strict networks. Metered and Cloudflare are also supported, see `.env.example` |
 
 ## Problems
 
@@ -99,8 +120,8 @@ npx tsx scripts/judge-smoke.ts two-sum        # reference solutions for matching
 
 - The free runners are shared public services with rate limits. For many users, run your own Piston
   (`docker run -d -p 2000:2000 ghcr.io/engineer-man/piston`, then install the languages) and set `PISTON_API_URL`.
-- Video is peer to peer. About 10–20% of networks block direct connections; add a TURN server
-  (for example coturn or a hosted TURN service) through the `NEXT_PUBLIC_TURN_*` variables.
+- Video is peer to peer. Some networks block direct connections; the TURN relay from `/api/turn` covers them.
+  The live site uses the free ExpressTURN plan (port 3478). For heavy use, move to a paid relay or your own coturn.
 
 ## Project layout
 

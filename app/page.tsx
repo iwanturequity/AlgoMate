@@ -1,11 +1,16 @@
 import Link from 'next/link';
 import { ArrowRight, Code2, Gauge, ListChecks, MessageSquare, MousePointer2, ShieldCheck, Users, Video } from 'lucide-react';
 import index from '@/public/problems/index.json';
+import { SiteFooter } from '@/components/SiteFooter';
 
 const PROBLEM_COUNT = (index as unknown[]).length;
 
 const FEATURES = [
-  { icon: Users, title: 'Instant matchmaking', text: 'Pick a difficulty and get paired with the next developer who is looking. Or invite a friend with a link.' },
+  {
+    icon: Users,
+    title: 'Instant matchmaking',
+    text: 'Pick a difficulty and get paired with the next developer who is looking. Your first 7 matches are free. Or invite a friend with a link.',
+  },
   { icon: MousePointer2, title: 'Shared live editor', text: 'One Monaco editor, two cursors. See each other type in real time, with your own undo history.' },
   { icon: Video, title: 'Built-in video call', text: 'Talk face to face right next to the code. Peer-to-peer, nothing to install.' },
   { icon: MessageSquare, title: 'Room chat', text: 'Share ideas, links and edge cases. Messages are saved with the session.' },
@@ -14,7 +19,7 @@ const FEATURES = [
 ];
 
 const STEPS = [
-  { n: '01', title: 'Pick a name', text: 'Start as a guest in one click, or create an account to keep your progress everywhere.' },
+  { n: '01', title: 'Create a free account', text: 'Sign up with email to get 7 free matches. Or practise solo as a guest in one click.' },
   { n: '02', title: 'Get matched', text: 'Choose a difficulty. We pair you and open a room with a problem ready to go.' },
   { n: '03', title: 'Solve together', text: 'Talk it through, write the code together, run the tests and submit.' },
 ];
@@ -28,7 +33,7 @@ export default function Home() {
         <div className="pointer-events-none absolute left-1/2 top-[-200px] h-[500px] w-[900px] -translate-x-1/2 rounded-full bg-brand-500/20 blur-[120px]" />
         <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-20 pt-16 lg:grid-cols-2 lg:pt-24">
           <div className="animate-fade-up">
-            <span className="chip border-brand-400/30 bg-brand-500/10 text-brand-300">Free · no install · works in your browser</span>
+            <span className="chip border-brand-400/30 bg-brand-500/10 text-brand-300">7 free matches · no install · works in your browser</span>
             <h1 className="mt-5 text-4xl font-semibold leading-[1.1] tracking-tight text-white sm:text-5xl lg:text-6xl">
               Practice coding interviews <span className="bg-gradient-to-r from-brand-300 to-fuchsia-300 bg-clip-text text-transparent">with a real partner</span>
             </h1>
@@ -138,7 +143,13 @@ export default function Home() {
         <div className="card relative overflow-hidden px-6 py-12 text-center sm:px-12">
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-brand-500/20 via-transparent to-fuchsia-500/10" />
           <h2 className="relative text-3xl font-semibold tracking-tight text-white">Ready for your next mock interview?</h2>
-          <p className="relative mx-auto mt-3 max-w-xl text-slate-400">It takes ten seconds to start. No credit card, no download.</p>
+          <p className="relative mx-auto mt-3 max-w-xl text-slate-400">
+            It takes ten seconds to start. Your first 7 matches are free, with no card needed. After that,{' '}
+            <Link href="/pricing" className="text-brand-300 hover:underline">
+              Pro
+            </Link>{' '}
+            gives unlimited matches.
+          </p>
           <div className="relative mt-8 flex flex-wrap justify-center gap-3">
             <Link href="/match" className="btn-primary px-6 py-3 text-base">
               Find a partner now <ArrowRight className="h-4 w-4" />
@@ -150,22 +161,7 @@ export default function Home() {
         </div>
       </section>
 
-      <footer className="border-t border-ink-700/70">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-8 text-sm text-slate-500">
-          <span>© {new Date().getFullYear()} AlgoMate</span>
-          <div className="flex gap-5">
-            <Link href="/problems" className="hover:text-slate-300">
-              Problems
-            </Link>
-            <Link href="/match" className="hover:text-slate-300">
-              Find a partner
-            </Link>
-            <a href="https://github.com/iwanturequity/AlgoMate" className="hover:text-slate-300" target="_blank" rel="noreferrer">
-              GitHub
-            </a>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter />
     </main>
   );
 }

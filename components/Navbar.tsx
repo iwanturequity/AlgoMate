@@ -2,13 +2,14 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Code2, LayoutDashboard, ListChecks, LogOut, Menu, Users, X } from 'lucide-react';
+import { Code2, Crown, LayoutDashboard, ListChecks, LogOut, Menu, Users, X } from 'lucide-react';
 import { displayName, useAuth } from '@/lib/auth';
 import { Avatar } from './ui';
 
 const LINKS = [
   { href: '/problems', label: 'Problems', icon: ListChecks },
   { href: '/match', label: 'Find a partner', icon: Users },
+  { href: '/pricing', label: 'Pricing', icon: Crown },
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
 ];
 
@@ -96,7 +97,7 @@ export function Navbar() {
               )}
             </div>
           ) : (
-            <Link href={`/login?next=${encodeURIComponent(pathname || '/')}`} className="btn-primary btn-sm px-3">
+            <Link href={`/login?mode=signin&next=${encodeURIComponent(pathname || '/')}`} className="btn-primary btn-sm px-3">
               Sign in
             </Link>
           )}

@@ -1,21 +1,26 @@
 'use client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link2, Search, Users, X } from 'lucide-react';
+import { Crown, Link2, Lock, Search, Users, X } from 'lucide-react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { useAuth } from '@/lib/auth';
 import { errorText, supabase } from '@/lib/supabase';
 import { LANGUAGES, type LangId } from '@/lib/languages';
 import { getSavedLanguage, saveLanguage, useNow } from '@/lib/hooks';
 import { formatDuration } from '@/lib/format';
-import { ErrorBox, Spinner } from './ui';
+import { FREE_MATCHES, PRO_PRICE_INR, useMatchAccess } from '@/lib/billing';
+import { FeatureList, GuestUpgradeForm, MatchAllowance, PRO_FEATURES, UpgradeButton } from './Billing';
+import { ErrorBox, PageLoader, Spinner } from './ui';
 
 type Diff = 'any' | 'easy' | 'medium' | 'hard';
 const HEARTBEAT_MS = 3000;
 
 export function MatchFinder() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isGuest } = useAuth();
+  const { access, loading: accessLoading, reload } = useMatchAccess(!isGuest);
+  const [blockedGuest, setBlockedGuest] = useState(false);
   const [difficulty, setDifficulty] = useState<Diff>('any');
   const [language, setLanguage] = useState<LangId>('python');
   const [searching, setSearching] = useState(false);
@@ -61,6 +66,16 @@ export function MatchFinder() {
     [router],
   );
 
+  const stopSearching = useCallback(() => {
+    searchingRef.current = false;
+    setSearching(false);
+    if (timer.current) clearTimeout(timer.current);
+    if (channel.current) {
+      void supabase().removeChannel(channel.current);
+      channel.current = null;
+    }
+  }, []);
+
   const beat = useCallback(async () => {
     if (!searchingRef.current || busy.current) return;
     busy.current = true;
@@ -72,6 +87,16 @@ export function MatchFinder() {
       } else if (data?.status === 'matched' && data.room_id) {
         goToRoom(data.room_id as string);
         return;
+      } else if (data?.status === 'guest') {
+        stopSearching();
+        setBlockedGuest(true);
+        return;
+      } else if (data?.status === 'limit') {
+        stopSearching();
+        // A renewal may not have reached us yet: re-check with the payment service once
+        const a = await reload(true);
+        if (a?.subscribed) setError('Your Pro plan was refreshed. Press Find a partner again.');
+        return;
       } else {
         setError(null);
         setWaiting(typeof data?.waiting === 'number' ? data.waiting : null);
@@ -82,7 +107,7 @@ export function MatchFinder() {
       busy.current = false;
     }
     if (searchingRef.current) timer.current = setTimeout(beat, HEARTBEAT_MS);
-  }, [difficulty, language, goToRoom]);
+  }, [difficulty, language, goToRoom, stopSearching, reload]);
 
   const stopListening = () => {
     if (channel.current) {
@@ -148,6 +173,91 @@ export function MatchFinder() {
     router.push(`/room/${data}?invite=1`);
   };
 
+  const inviteButton = (
+    <>
+      <div className="my-6 flex items-center gap-3 text-xs text-slate-500">
+        <span className="h-px flex-1 bg-ink-700" /> or <span className="h-px flex-1 bg-ink-700" />
+      </div>
+      <button className="btn-secondary w-full" onClick={inviteFriend} disabled={creating}>
+        {creating ? <Spinner /> : <Link2 className="h-4 w-4" />} Invite a friend with a link
+      </button>
+      <p className="mt-2 text-center text-xs text-slate-500">Invite links are always free.</p>
+    </>
+  );
+
+  const shell = (children: React.ReactNode) => (
+    <main className="relative flex flex-1 items-center justify-center overflow-hidden px-4 py-12">
+      <div className="bg-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_70%)]" />
+      <div className="relative w-full max-w-md">
+        <div className="card animate-fade-up p-6 sm:p-8">{children}</div>
+      </div>
+    </main>
+  );
+
+  // Guests: matchmaking needs an account
+  if (!searching && (isGuest || blockedGuest || access?.guest)) {
+    return shell(
+      <>
+        <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500/15 text-brand-300">
+          <Lock className="h-5 w-5" />
+        </span>
+        <h1 className="mt-4 text-xl font-semibold text-white">Matchmaking needs a free account</h1>
+        <p className="mt-1 text-sm text-slate-400">
+          Guests can practise solo and invite friends with a link. Add an email and password to get {FREE_MATCHES} free matches. Everything you did as a
+          guest stays.
+        </p>
+        <div className="mt-5">
+          <GuestUpgradeForm
+            onDone={() => {
+              setBlockedGuest(false);
+              void reload();
+            }}
+          />
+        </div>
+        {error && (
+          <div className="mt-4">
+            <ErrorBox>{error}</ErrorBox>
+          </div>
+        )}
+        {inviteButton}
+      </>,
+    );
+  }
+
+  if (!searching && accessLoading) return <PageLoader label="Checking your plan…" />;
+
+  // Free matches used up
+  if (!searching && access && !access.subscribed && access.remaining <= 0) {
+    return shell(
+      <>
+        <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-amber-300/15 text-amber-300">
+          <Crown className="h-5 w-5" />
+        </span>
+        <h1 className="mt-4 text-xl font-semibold text-white">You have used your {access.limit} free matches</h1>
+        <p className="mt-1 text-sm text-slate-400">
+          Get Pro for ₹{PRO_PRICE_INR}/month to keep matching with new partners. Solo practice and invite links stay free.
+        </p>
+        <div className="mt-5">
+          <FeatureList items={PRO_FEATURES} />
+        </div>
+        <div className="mt-6">
+          <UpgradeButton onPaid={() => void reload(true)} />
+        </div>
+        <p className="mt-3 text-center text-xs text-slate-500">
+          <Link href="/pricing" className="hover:text-slate-300">
+            Compare plans
+          </Link>
+        </p>
+        {error && (
+          <div className="mt-4">
+            <ErrorBox>{error}</ErrorBox>
+          </div>
+        )}
+        {inviteButton}
+      </>,
+    );
+  }
+
   return (
     <main className="relative flex flex-1 items-center justify-center overflow-hidden px-4 py-12">
       <div className="bg-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_70%)]" />
@@ -155,7 +265,10 @@ export function MatchFinder() {
         <div className="card animate-fade-up p-6 sm:p-8">
           {!searching ? (
             <>
-              <h1 className="text-2xl font-semibold text-white">Find a coding partner</h1>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h1 className="text-2xl font-semibold text-white">Find a coding partner</h1>
+                {access && <MatchAllowance access={access} />}
+              </div>
               <p className="mt-1 text-sm text-slate-400">
                 We pair you with the next person looking, open a shared editor with a problem, and you can talk over video and chat.
               </p>
@@ -196,12 +309,16 @@ export function MatchFinder() {
               <div className="mt-3 text-center text-xs text-slate-500">
                 {online === null ? ' ' : online === 0 ? 'Nobody is waiting right now. Start searching and you will be first in line.' : `${online} ${online === 1 ? 'person is' : 'people are'} waiting right now`}
               </div>
-              <div className="my-6 flex items-center gap-3 text-xs text-slate-500">
-                <span className="h-px flex-1 bg-ink-700" /> or <span className="h-px flex-1 bg-ink-700" />
-              </div>
-              <button className="btn-secondary w-full" onClick={inviteFriend} disabled={creating}>
-                {creating ? <Spinner /> : <Link2 className="h-4 w-4" />} Invite a friend with a link
-              </button>
+              {access && !access.subscribed && access.remaining <= 2 && (
+                <p className="mt-2 text-center text-xs text-slate-500">
+                  Want more?{' '}
+                  <Link href="/pricing" className="text-brand-300 hover:underline">
+                    Pro is ₹{PRO_PRICE_INR}/month
+                  </Link>{' '}
+                  for unlimited matches.
+                </p>
+              )}
+              {inviteButton}
             </>
           ) : (
             <div className="flex flex-col items-center py-4 text-center">
