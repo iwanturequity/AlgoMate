@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { UserRound } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { errorText } from '@/lib/supabase';
+import { EmailCodeForm } from './EmailCodeForm';
 import { ErrorBox, PageLoader, Spinner } from './ui';
 
 export function GuestForm({ onDone, cta = 'Continue as guest' }: { onDone?: () => void; cta?: string }) {
@@ -89,14 +90,19 @@ export function RequireAuth({
         <div className="card w-full max-w-sm animate-fade-up p-6">
           <h1 className="text-lg font-semibold text-white">{title}</h1>
           {reason && <p className="mt-1 text-sm text-slate-400">{reason}</p>}
-          <div className="mt-5 grid gap-2">
-            <Link className="btn-primary w-full" href={`/login?mode=signup&next=${next}`}>
-              Create a free account
-            </Link>
-            <Link className="btn-secondary w-full" href={`/login?mode=signin&next=${next}`}>
-              Sign in
-            </Link>
+          <div className="mt-5">
+            <EmailCodeForm onDone={() => {}} compact />
           </div>
+          <p className="mt-3 text-center text-xs text-slate-500">
+            Prefer a password?{' '}
+            <Link className="text-brand-300 hover:underline" href={`/login?mode=signin&next=${next}`}>
+              Sign in
+            </Link>{' '}
+            or{' '}
+            <Link className="text-brand-300 hover:underline" href={`/login?mode=signup&next=${next}`}>
+              sign up
+            </Link>
+          </p>
           <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
             <span className="h-px flex-1 bg-ink-700" /> or continue as a guest <span className="h-px flex-1 bg-ink-700" />
           </div>
@@ -116,7 +122,7 @@ export function RequireAuth({
         </div>
         <div className="mt-4 text-center text-sm text-slate-400">
           Have an account?{' '}
-          <Link className="text-brand-300 hover:underline" href={`/login?mode=signin&next=${next}`}>
+          <Link className="text-brand-300 hover:underline" href={`/login?next=${next}`}>
             Sign in with email
           </Link>
         </div>

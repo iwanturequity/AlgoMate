@@ -28,6 +28,13 @@ export function errorText(e: unknown, fallback = 'Something went wrong. Please t
   if (!msg) return fallback;
   if (/failed to fetch|network/i.test(msg)) return 'Network problem. Check your connection and try again.';
   if (/invalid login credentials/i.test(msg)) return 'Wrong email or password.';
+  if (/token has expired or is invalid|otp.*(expired|invalid)/i.test(msg)) return 'That code is wrong or has expired. Use the newest email, or send a new code.';
+  const wait = msg.match(/after (\d+) seconds?/i);
+  if (wait) return `Please wait ${wait[1]} seconds before asking for another code.`;
+  if (/email rate limit/i.test(msg)) return 'Too many emails were sent. Please wait a few minutes and try again.';
+  if (/error sending .*email/i.test(msg)) return 'We could not send the email right now. Please try again in a minute.';
+  if (/invalid format|validate email/i.test(msg)) return 'Please enter a valid email address.';
+  if (/signups not allowed/i.test(msg)) return 'New sign-ups are turned off right now.';
   if (/user already registered/i.test(msg)) return 'An account with this email already exists. Sign in instead.';
   if (/rate limit/i.test(msg)) return 'Too many attempts. Please wait a minute and try again.';
   if (/password should be at least/i.test(msg)) return 'Password must be at least 6 characters.';

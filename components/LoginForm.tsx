@@ -2,13 +2,25 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Mail } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { KeyRound, Mail } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { errorText } from '@/lib/supabase';
 import { GuestForm } from './AuthGate';
+import { EmailCodeForm } from './EmailCodeForm';
 import { ErrorBox, PageLoader, Spinner } from './ui';
 
-type Mode = 'guest' | 'signin' | 'signup';
+type Mode = 'code' | 'guest' | 'signin' | 'signup';
+
+const TABS = [
+  ['code', 'Email code'],
+  ['signin', 'Password'],
+  ['guest', 'Guest'],
+] as const;
+
+function readMode(v: string | null): Mode {
+  return v === 'signin' || v === 'signup' || v === 'guest' ? v : 'code';
+}
 
 function safeNext(v: string | null): string {
   return v && v.startsWith('/') && !v.startsWith('//') ? v : '/dashboard';
@@ -20,8 +32,7 @@ export function LoginForm() {
   const next = safeNext(params.get('next'));
   const upgrade = params.get('upgrade') === '1';
   const { user, isGuest, loading, configured, signInWithPassword, signUp, upgradeGuest } = useAuth();
-  const initialMode = params.get('mode');
-  const [mode, setMode] = useState<Mode>(initialMode === 'signin' || initialMode === 'signup' ? initialMode : 'guest');
+  const [mode, setMode] = useState<Mode>(readMode(params.get('mode')));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -78,30 +89,34 @@ export function LoginForm() {
   }
 
   return (
-    <Shell title="Welcome to AlgoMate" subtitle="Practice coding interviews with a partner.">
-      <div className="mb-5 grid grid-cols-3 gap-1 rounded-xl border border-ink-700 bg-ink-850 p-1">
-        {(
-          [
-            ['guest', 'Quick start'],
-            ['signin', 'Sign in'],
-            ['signup', 'Sign up'],
-          ] as const
-        ).map(([m, label]) => (
-          <button
-            key={m}
-            onClick={() => {
-              setMode(m);
-              setError(null);
-              setInfo(null);
-            }}
-            className={`rounded-lg py-1.5 text-sm transition ${mode === m ? 'bg-ink-700 text-white' : 'text-slate-400 hover:text-white'}`}
-          >
-            {label}
-          </button>
-        ))}
+    <Shell title="Welcome to AlgoMate" subtitle="Sign in or create a free account. Practice coding interviews with a partner.">
+      <div className="mb-5 grid grid-cols-3 gap-1 rounded-xl border border-ink-700 bg-ink-850 p-1" role="tablist">
+        {TABS.map(([m, label]) => {
+          const active = mode === m || (m === 'signin' && mode === 'signup');
+          return (
+            <button
+              key={m}
+              role="tab"
+              aria-selected={active}
+              onClick={() => {
+                setMode(m);
+                setError(null);
+                setInfo(null);
+              }}
+              className={`relative rounded-lg py-1.5 text-sm transition ${active ? 'text-white' : 'text-slate-400 hover:text-white'}`}
+            >
+              {active && (
+                <motion.span layoutId="login-tab" className="absolute inset-0 rounded-lg bg-ink-700" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />
+              )}
+              <span className="relative">{label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {mode === 'guest' ? (
+      {mode === 'code' ? (
+        <EmailCodeForm onDone={() => router.replace(next)} />
+      ) : mode === 'guest' ? (
         <>
           <GuestForm onDone={() => router.replace(next)} />
           <p className="mt-3 text-center text-xs text-slate-500">
@@ -145,8 +160,31 @@ export function LoginForm() {
           {error && <ErrorBox>{error}</ErrorBox>}
           {info && <div className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-200">{info}</div>}
           <button className="btn-primary w-full" disabled={busy}>
-            {busy ? <Spinner /> : <Mail className="h-4 w-4" />} {mode === 'signin' ? 'Sign in' : 'Create account'}
+            {busy ? <Spinner /> : mode === 'signin' ? <KeyRound className="h-4 w-4" /> : <Mail className="h-4 w-4" />}{' '}
+            {mode === 'signin' ? 'Sign in' : 'Create account'}
           </button>
+          <p className="text-center text-xs text-slate-500">
+            {mode === 'signin' ? 'New here? ' : 'Already have an account? '}
+            <button
+              type="button"
+              className="text-brand-300 hover:underline"
+              onClick={() => {
+                setMode(mode === 'signin' ? 'signup' : 'signin');
+                setError(null);
+                setInfo(null);
+              }}
+            >
+              {mode === 'signin' ? 'Create an account with a password' : 'Sign in'}
+            </button>
+            {mode === 'signin' && (
+              <>
+                {' · '}
+                <button type="button" className="text-brand-300 hover:underline" onClick={() => setMode('code')}>
+                  Forgot it? Use an email code
+                </button>
+              </>
+            )}
+          </p>
         </form>
       )}
     </Shell>

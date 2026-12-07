@@ -27,7 +27,7 @@ export function UpgradeButton({
 
   if (!user || isGuest) {
     return (
-      <Link href={user ? '/login?upgrade=1&next=/pricing' : '/login?mode=signup&next=/pricing'} className={className}>
+      <Link href={user ? '/login?upgrade=1&next=/pricing' : '/login?next=/pricing'} className={className}>
         <UserPlus className="h-4 w-4" /> Create a free account first
       </Link>
     );
@@ -177,7 +177,7 @@ export function FreeCta() {
   if (loading) return <div className="h-11 animate-pulse rounded-xl bg-ink-800" />;
   if (!user) {
     return (
-      <Link href="/login?mode=signup&next=/match" className="btn-secondary w-full">
+      <Link href="/login?next=/match" className="btn-secondary w-full">
         Create a free account
       </Link>
     );

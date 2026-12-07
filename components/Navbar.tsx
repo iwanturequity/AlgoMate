@@ -97,7 +97,7 @@ export function Navbar() {
               )}
             </div>
           ) : (
-            <Link href={`/login?mode=signin&next=${encodeURIComponent(pathname || '/')}`} className="btn-primary btn-sm px-3">
+            <Link href={`/login?next=${encodeURIComponent(pathname || '/')}`} className="btn-primary btn-sm px-3">
               Sign in
             </Link>
           )}

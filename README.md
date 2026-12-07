@@ -17,6 +17,8 @@ code editor with a problem, and gives you a video call, chat and an instant judg
 - **343 problems** (97 easy, 218 medium, 28 hard): arrays, two pointers, sliding window, stacks, binary search,
   linked lists, trees, graphs, backtracking, dynamic programming, heaps, greedy, math and strings. Each has
   generated hidden tests that are checked against a reference solution.
+- **Email code sign-in**: enter your email, get a 6-digit code, type it in. No password, and the account is created
+  on first use. Password sign-in still works.
 - **Guest mode**: start with just a name to practise solo and invite friends. Matchmaking needs an account;
   guests can add an email later and keep their progress.
 - **Plans**: every account gets 7 free matchmaking sessions. **Pro** (₹99/month, Razorpay Subscriptions) unlocks
@@ -81,6 +83,11 @@ npm run dev                  # http://localhost:3000
 4. Authentication → URL configuration: set the Site URL to your domain and add `http://localhost:3000/**`
    and `https://your-domain/**` to the redirect URLs.
 5. Copy the project URL, the anon key and the service role key into `.env.local`.
+6. Email codes: Authentication → Emails → SMTP settings: add your own SMTP server (the built-in sender only
+   reaches project team members). A Gmail account works: host `smtp.gmail.com`, port 465, the Gmail address
+   as user and sender, and a Google app password (needs 2-Step Verification), about 500 emails a day.
+   Then edit the **Magic link** and **Confirm signup** templates so they show the code with `{{ .Token }}`,
+   and set the OTP expiry (Authentication → Providers → Email) to 600 seconds.
 
 ### Environment variables
 

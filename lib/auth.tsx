@@ -1,5 +1,5 @@
 'use client';
-// Session + profile context. Guests sign in anonymously with a display name; others use email + password.
+// Session + profile context. Guests sign in anonymously with a display name; others use an emailed code or a password.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
@@ -19,6 +19,10 @@ interface AuthValue {
   signInAsGuest: (name: string) => Promise<void>;
   signInWithPassword: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, name: string) => Promise<{ needsConfirmation: boolean }>;
+  /** Email a 6-digit sign-in code. Creates the account on first use. */
+  sendEmailCode: (email: string, name?: string) => Promise<void>;
+  /** Check the emailed code and sign in. */
+  verifyEmailCode: (email: string, code: string) => Promise<void>;
   updateName: (name: string) => Promise<void>;
   /** Turn a guest account into a normal one (keeps all progress). */
   upgradeGuest: (email: string, password: string) => Promise<{ needsConfirmation: boolean }>;
@@ -103,6 +107,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { needsConfirmation: true };
   }, []);
 
+  const sendEmailCode = useCallback(async (email: string, name?: string) => {
+    const display = name?.trim().slice(0, 40);
+    const { error } = await supabase().auth.signInWithOtp({
+      email: email.trim(),
+      options: {
+        shouldCreateUser: true,
+        data: display ? { display_name: display } : undefined,
+        emailRedirectTo: `${window.location.origin}/auth/callback`,
+      },
+    });
+    if (error) throw error;
+  }, []);
+
+  const verifyEmailCode = useCallback(
+    async (email: string, code: string) => {
+      const { data, error } = await supabase().auth.verifyOtp({ email: email.trim(), token: code.replace(/\D/g, ''), type: 'email' });
+      if (error) throw error;
+      if (data.user) {
+        setUser(data.user);
+        await loadProfile(data.user).catch(() => {});
+      }
+    },
+    [loadProfile],
+  );
+
   const updateName = useCallback(async (name: string) => {
     const { data, error } = await supabase().rpc('ensure_profile', { p_display_name: name.trim().slice(0, 40) });
     if (error) throw error;
@@ -136,11 +165,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInAsGuest,
       signInWithPassword,
       signUp,
+      sendEmailCode,
+      verifyEmailCode,
       updateName,
       upgradeGuest,
       signOut,
     }),
-    [user, profile, loading, configured, signInAsGuest, signInWithPassword, signUp, updateName, upgradeGuest, signOut],
+    [user, profile, loading, configured, signInAsGuest, signInWithPassword, signUp, sendEmailCode, verifyEmailCode, updateName, upgradeGuest, signOut],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
