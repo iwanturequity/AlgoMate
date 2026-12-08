@@ -12,6 +12,7 @@ import { runCode, VERDICT_LABEL, type RunResult } from '@/lib/api';
 import { errorText, supabase } from '@/lib/supabase';
 import { colorFor, formatDuration } from '@/lib/format';
 import { copyText, saveLanguage, useMediaQuery, useNow } from '@/lib/hooks';
+import { preloadEditor } from '@/lib/editor-preload';
 import { CodeEditor, type CodeEditorHandle } from './CodeEditor';
 import { EditorToolbar } from './EditorToolbar';
 import { ProblemStatement } from './ProblemStatement';
@@ -48,6 +49,41 @@ const JOIN_ERRORS: Record<string, string> = {
   full: 'This room already has two people.',
 };
 
+/** The partner's Run/Submit locks the buttons for at most this long if their result never arrives. */
+const REMOTE_RUN_TIMEOUT_MS = 80_000;
+/** A partner who comes back within this time (a network blip) gets no "left"/"joined" toasts. */
+const AWAY_GRACE_MS = 6000;
+const MAX_SHARED_RESULT = 60_000;
+
+function clip(v: unknown, max = 2000): unknown {
+  if (v === undefined) return v;
+  const s = typeof v === 'string' ? v : JSON.stringify(v);
+  if (s === undefined || s.length <= max) return v;
+  return `${s.slice(0, max)}… (cut, ${s.length.toLocaleString()} characters in total)`;
+}
+
+/** Huge outputs can be too big for one realtime message; send the partner a trimmed copy. */
+function shareable(r: RunResult | null): RunResult | null {
+  if (!r || JSON.stringify(r).length <= MAX_SHARED_RESULT) return r;
+  return {
+    ...r,
+    compileError: clip(r.compileError, 4000) as string | undefined,
+    runtimeError: clip(r.runtimeError, 4000) as string | undefined,
+    cases: r.cases.slice(0, 20).map((c) => ({
+      ...c,
+      input: (JSON.stringify(c.input).length > 2000 ? [clip(c.input)] : c.input) as unknown[],
+      expected: clip(c.expected),
+      output: clip(c.output),
+      stdout: clip(c.stdout) as string | undefined,
+      error: clip(c.error) as string | undefined,
+    })),
+  };
+}
+
+function byTime(a: ChatMessage, b: ChatMessage) {
+  return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0;
+}
+
 export function RoomWorkspace({ roomId }: { roomId: string }) {
   const router = useRouter();
   const search = useSearchParams();
@@ -75,6 +111,8 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
   const [result, setResult] = useState<RunResult | null>(null);
   const [resultNote, setResultNote] = useState<string | null>(null);
   const [running, setRunning] = useState<'run' | 'submit' | null>(null);
+  // The partner's run is tracked apart from ours, so a result lost on the way can never lock our buttons
+  const [remoteRun, setRemoteRun] = useState<{ by: string; name: string; mode: 'run' | 'submit' } | null>(null);
   const [runningLabel, setRunningLabel] = useState<string | undefined>();
   const [runError, setRunError] = useState<string | null>(null);
   const [tab, setTab] = useState<'cases' | 'result'>('cases');
@@ -93,6 +131,13 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
   const peersRef = useRef<Peer[]>([]);
   const toastId = useRef(0);
   const chatVisibleRef = useRef(false);
+  const busy = running ?? remoteRun?.mode ?? null;
+  const messagesRef = useRef<ChatMessage[]>([]);
+  messagesRef.current = messages;
+  const runLock = useRef(false);
+
+  // Start downloading the editor while the room is still joining
+  useEffect(() => preloadEditor({ now: true }), []);
 
   const toast = useCallback((text: string) => {
     const id = ++toastId.current;
@@ -139,7 +184,8 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
       }
       const [{ data: roomRow, error: roomErr }, { data: msgs }] = await Promise.all([
         sb.from('rooms').select('id, mode, problem_slug, language, status, created_at, created_by').eq('id', roomId).single(),
-        sb.from('messages').select('id, user_id, content, created_at').eq('room_id', roomId).order('created_at', { ascending: true }).limit(300),
+        // The newest 300 (oldest first would show the start of a long chat and miss the latest)
+        sb.from('messages').select('id, user_id, content, created_at').eq('room_id', roomId).order('created_at', { ascending: false }).limit(300),
       ]);
       if (cancelled) return;
       if (roomErr || !roomRow) {
@@ -151,7 +197,7 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
       if (cancelled) return;
       const r = roomRow as RoomRow;
       setRoom(r);
-      setMessages((msgs ?? []).map((m) => ({ ...(m as Omit<ChatMessage, 'name'>), name: '' })));
+      setMessages((msgs ?? []).map((m) => ({ ...(m as Omit<ChatMessage, 'name'>), name: '' })).reverse());
 
       connection = new RoomConnection(roomId, { userId: selfId, name: selfName, color: selfColor });
       connRef.current = connection;
@@ -184,11 +230,44 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, selfId]);
 
+  // Chat messages sent while our connection was down only reach us through the database
+  const refreshMessages = useCallback(async () => {
+    const { data } = await supabase()
+      .from('messages')
+      .select('id, user_id, content, created_at')
+      .eq('room_id', roomId)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (!data?.length) return;
+    const known = new Set(messagesRef.current.map((x) => x.id));
+    const fresh = data.filter((x) => !known.has(x.id as string)).map((x) => ({ ...(x as Omit<ChatMessage, 'name'>), name: '' }));
+    if (!fresh.length) return;
+    if (!chatVisibleRef.current) setUnread((n) => n + fresh.length);
+    setMessages((m) => {
+      const ids = new Set(m.map((x) => x.id));
+      return [...m, ...fresh.filter((x) => !ids.has(x.id))].sort(byTime);
+    });
+  }, [roomId]);
+
   // ---- status, presence and events -----------------------------------------------------
   useEffect(() => {
     if (!conn) return;
+    let wasConnected = conn.status === 'connected';
+    let lastStatus = conn.status;
+    const awayTimers = new Map<string, ReturnType<typeof setTimeout>>();
     const onChange = () => {
       setConnStatus(conn.status);
+      if (conn.status !== lastStatus) {
+        const back = conn.status === 'connected' && wasConnected && lastStatus !== 'connected';
+        lastStatus = conn.status;
+        if (conn.status === 'connected') wasConnected = true;
+        if (back) {
+          // Back after a drop: anything sent meanwhile may be lost, so catch up
+          setRemoteRun(null);
+          void refreshMessages();
+          call.announce();
+        }
+      }
       const before = peersRef.current;
       const after = conn.peers;
       peersRef.current = after;
@@ -197,17 +276,32 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
       partnerIdRef.current = others[0]?.userId ?? null;
       for (const p of others) {
         if (!before.some((b) => b.userId === p.userId)) {
-          toast(`${p.name} joined`);
+          const blip = awayTimers.get(p.userId);
+          if (blip) {
+            clearTimeout(blip);
+            awayTimers.delete(p.userId);
+          } else {
+            toast(`${p.name} joined`);
+          }
           setInviteOpen(false);
           setMembers((m) => (m.some((x) => x.user_id === p.userId) ? m : [...m, { user_id: p.userId, name: p.name }]));
           // tell a (re)joining partner that our call is open
-          if (call.local) conn.send({ type: 'rtc', from: selfId, data: { kind: 'hello' } });
+          call.announce();
         }
       }
       for (const b of before) {
         if (b.userId !== selfId && !after.some((p) => p.userId === b.userId)) {
-          toast(`${b.name} left`);
-          void call.handle({ kind: 'bye' });
+          if (!awayTimers.has(b.userId)) {
+            awayTimers.set(
+              b.userId,
+              setTimeout(() => {
+                awayTimers.delete(b.userId);
+                toast(`${b.name} left`);
+              }, AWAY_GRACE_MS),
+            );
+          }
+          setRemoteRun((r) => (r?.by === b.userId ? null : r));
+          call.partnerOffline();
         }
       }
     };
@@ -216,17 +310,17 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
     const offEvent = conn.onEvent((e: RoomEvent) => {
       switch (e.type) {
         case 'chat':
-          setMessages((m) => (m.some((x) => x.id === e.message.id) ? m : [...m, e.message]));
+          setMessages((m) => (m.some((x) => x.id === e.message.id) ? m : [...m, e.message].sort(byTime)));
           if (!chatVisibleRef.current) setUnread((n) => n + 1);
           break;
         case 'run-start':
-          setRunning(e.mode);
+          setRemoteRun({ by: e.by, name: e.name, mode: e.mode });
           setRunningLabel(`${e.name} is ${e.mode === 'submit' ? 'submitting' : 'running'}…`);
           setRunError(null);
           setTab('result');
           break;
         case 'run-result':
-          setRunning(null);
+          setRemoteRun(null);
           setResult(e.result);
           setRunError(e.error ?? null);
           setResultNote(`${e.name} ${e.mode === 'submit' ? 'submitted' : 'ran'} the code`);
@@ -239,7 +333,7 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
           setCustom([]);
           break;
         case 'rtc':
-          if (e.from !== selfId) void call.handle(e.data);
+          if (e.from !== selfId) void call.handle(e.data, e.from);
           break;
         case 'ended':
           setEnded(`${e.name} ended the session.`);
@@ -249,8 +343,20 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
     return () => {
       offChange();
       offEvent();
+      awayTimers.forEach((t) => clearTimeout(t));
     };
-  }, [conn, selfId, call, toast]);
+  }, [conn, selfId, call, toast, refreshMessages]);
+
+  // A partner's run whose result never arrives (they lost connection, closed the tab) must not
+  // keep our Run and Submit buttons locked
+  useEffect(() => {
+    if (!remoteRun) return;
+    const t = setTimeout(() => {
+      setRemoteRun(null);
+      setRunError(`${remoteRun.name}'s ${remoteRun.mode === 'submit' ? 'submission' : 'run'} did not report back (their connection may have dropped). You can run the code again.`);
+    }, REMOTE_RUN_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [remoteRun]);
 
   // ---- problem for the current slug ----------------------------------------------------
   useEffect(() => {
@@ -298,14 +404,14 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
       throw error ?? new Error('not sent');
     }
     const msg: ChatMessage = { ...(data as Omit<ChatMessage, 'name'>), name: selfName };
-    setMessages((m) => [...m, msg]);
+    setMessages((m) => (m.some((x) => x.id === msg.id) ? m : [...m, msg]));
     conn.send({ type: 'chat', message: msg });
   };
 
   const codeKey = slug ? `room/${slug}/${lang}` : '';
 
   const run = async (mode: 'run' | 'submit') => {
-    if (!conn || !problem || running || problem.slug !== slug) return;
+    if (!conn || !problem || busy || problem.slug !== slug) return;
     let customTests: unknown[][] | undefined;
     if (mode === 'run' && custom.length) {
       try {
@@ -318,6 +424,9 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
         return;
       }
     }
+    // A fast double click (or Ctrl+Enter twice) must not start two runs
+    if (runLock.current) return;
+    runLock.current = true;
     const code = conn.doc.getText(codeKey).toString();
     setRunning(mode);
     setRunningLabel(mode === 'submit' ? 'Checking all tests…' : 'Running examples…');
@@ -329,13 +438,14 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
     try {
       const r = await runCode({ slug: problem.slug, language: lang, code, mode, customTests, roomId });
       setResult(r);
-      conn.send({ type: 'run-result', by: selfId, name: selfName, mode, result: r });
+      conn.send({ type: 'run-result', by: selfId, name: selfName, mode, result: shareable(r) });
     } catch (e) {
       const msg = errorText(e);
       setResult(null);
       setRunError(msg);
       conn.send({ type: 'run-result', by: selfId, name: selfName, mode, result: null, error: msg });
     } finally {
+      runLock.current = false;
       setRunning(null);
     }
   };
@@ -428,7 +538,7 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
         }}
         onRun={() => run('run')}
         onSubmit={() => run('submit')}
-        running={running}
+        running={busy}
         disabled={!ready}
       >
         <button className="btn-ghost btn-sm" onClick={() => setPickerOpen(true)} title="Pick another problem">
@@ -457,7 +567,7 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
     <ResultPanel
       problem={problem}
       result={result}
-      running={!!running}
+      running={!!busy}
       runningLabel={runningLabel}
       error={runError}
       resultNote={resultNote}
@@ -624,7 +734,7 @@ export function RoomWorkspace({ roomId }: { roomId: string }) {
           </div>
         ))}
       </div>
-      {running && !desktop && mobileTab !== 'result' && (
+      {busy && !desktop && mobileTab !== 'result' && (
         <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-full bg-ink-800 px-3 py-2 text-xs text-slate-200 shadow-xl">
           <Spinner className="h-3.5 w-3.5" /> {runningLabel}
         </div>

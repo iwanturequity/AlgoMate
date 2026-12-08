@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { Mic, MicOff, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react';
-import type { VideoCall } from '@/lib/rtc';
+import { Mic, MicOff, PhoneOff, RefreshCw, Video, VideoOff, Volume2, WifiOff } from 'lucide-react';
+import { AUTO_RETRIES, type VideoCall } from '@/lib/rtc';
 import { Spinner } from './ui';
 
 function VideoEl({ stream, muted, mirrored, className }: { stream: MediaStream | null; muted?: boolean; mirrored?: boolean; className?: string }) {
@@ -27,7 +27,7 @@ function VideoEl({ stream, muted, mirrored, className }: { stream: MediaStream |
       <video ref={ref} autoPlay playsInline muted={muted} className={`${className} ${mirrored ? '-scale-x-100' : ''}`} />
       {blocked && (
         <button
-          className="btn-primary btn-sm absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
+          className="btn-primary btn-sm absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2"
           onClick={() => {
             const v = ref.current;
             if (!v) return;
@@ -47,18 +47,23 @@ export function VideoPanel({ call, partnerName, partnerOnline }: { call: VideoCa
   useEffect(() => call.onChange(force), [call]);
 
   const inCall = !!call.local;
+  const who = partnerName ?? 'your partner';
   const status =
     call.state === 'starting'
       ? 'Starting camera…'
       : call.state === 'waiting'
         ? partnerOnline
-          ? `Waiting for ${partnerName ?? 'your partner'} to join the call…`
+          ? `Waiting for ${who} to join the call…`
           : 'Waiting for your partner to come online…'
         : call.state === 'connecting'
-          ? 'Connecting…'
-          : call.state === 'failed'
-            ? call.error
-            : null;
+          ? `Connecting to ${who}…`
+          : call.state === 'reconnecting'
+            ? call.attempt > 0
+              ? `Reconnecting… (try ${call.attempt} of ${AUTO_RETRIES})`
+              : 'Reconnecting…'
+            : call.state === 'failed'
+              ? call.error
+              : null;
 
   if (!inCall) {
     return (
@@ -83,30 +88,77 @@ export function VideoPanel({ call, partnerName, partnerOnline }: { call: VideoCa
     );
   }
 
+  const failed = call.state === 'failed';
+  const reconnecting = call.state === 'reconnecting';
+  const remoteVideo = call.remoteHasVideo;
+  // From the second automatic try on, offer the lighter audio-only call right away
+  const audioOffer =
+    reconnecting && call.attempt >= 2 && call.hasVideo ? (
+      <button className="btn-secondary btn-sm px-3" onClick={() => call.switchToAudio()} title="Uses much less data">
+        <Mic className="h-3.5 w-3.5" /> Switch to audio only
+      </button>
+    ) : null;
+
   return (
     <div className="p-2">
       <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-ink-950">
         {call.remote ? (
-          <VideoEl stream={call.remote} className="h-full w-full object-cover" />
+          <>
+            {/* Kept mounted even without video: it also plays the partner's sound */}
+            <VideoEl stream={call.remote} className={`h-full w-full object-cover ${remoteVideo ? '' : 'opacity-0'}`} />
+            {!remoteVideo && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-400">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-500/15 text-brand-300">
+                  <Mic className="h-5 w-5" />
+                </div>
+                <span className="text-xs">{partnerName ? `${partnerName} is on audio` : 'Audio call'}</span>
+              </div>
+            )}
+            {reconnecting && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/60 px-4 text-center text-xs text-slate-200">
+                <span className="flex items-center gap-2">
+                  <Spinner className="h-3.5 w-3.5" /> {status}
+                </span>
+                {audioOffer}
+              </div>
+            )}
+          </>
+        ) : failed ? (
+          // The self-preview is hidden here so it cannot cover these buttons in the narrow sidebar
+          <div className="flex h-full flex-col items-center justify-center gap-2 overflow-y-auto px-3 py-2 text-center">
+            <WifiOff className="h-4 w-4 shrink-0 text-red-300" />
+            <span className="text-xs leading-snug text-red-300">{status}</span>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button className="btn-primary btn-sm px-3" onClick={() => call.reconnect()}>
+                <RefreshCw className="h-3.5 w-3.5" /> Reconnect
+              </button>
+              {call.hasVideo && (
+                <button className="btn-secondary btn-sm px-3" onClick={() => call.switchToAudio()} title="Uses much less data">
+                  <Mic className="h-3.5 w-3.5" /> Audio only
+                </button>
+              )}
+            </div>
+          </div>
         ) : (
-          <div className="flex h-full items-center justify-center px-4 text-center text-xs text-slate-400">
-            {call.state === 'failed' ? <span className="text-red-300">{status}</span> : (
-              <span className="flex items-center gap-2">
-                <Spinner className="h-3.5 w-3.5" /> {status}
-              </span>
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center text-xs text-slate-400">
+            <span className="flex items-center gap-2">
+              <Spinner className="h-3.5 w-3.5" /> {status}
+            </span>
+            {reconnecting && audioOffer}
+          </div>
+        )}
+        {!failed && !(reconnecting && call.attempt >= 2) && (
+          <div className="absolute bottom-2 right-2 aspect-video w-1/3 overflow-hidden rounded-lg border border-ink-600 bg-ink-900 shadow-lg">
+            {call.camOn && call.hasVideo ? (
+              <VideoEl stream={call.local} muted mirrored className="h-full w-full object-cover" />
+            ) : (
+              <div className="flex h-full items-center justify-center text-slate-500">
+                <VideoOff className="h-4 w-4" />
+              </div>
             )}
           </div>
         )}
-        <div className="absolute bottom-2 right-2 aspect-video w-1/3 overflow-hidden rounded-lg border border-ink-600 bg-ink-900 shadow-lg">
-          {call.camOn && call.local?.getVideoTracks().length ? (
-            <VideoEl stream={call.local} muted mirrored className="h-full w-full object-cover" />
-          ) : (
-            <div className="flex h-full items-center justify-center text-slate-500">
-              <VideoOff className="h-4 w-4" />
-            </div>
-          )}
-        </div>
-        {call.remote && partnerName && (
+        {call.remote && partnerName && remoteVideo && (
           <span className="absolute left-2 top-2 rounded-md bg-black/50 px-2 py-0.5 text-[11px] text-white">{partnerName}</span>
         )}
       </div>
@@ -114,7 +166,7 @@ export function VideoPanel({ call, partnerName, partnerOnline }: { call: VideoCa
         <button className={call.micOn ? 'btn-secondary btn-sm' : 'btn-danger btn-sm'} onClick={() => call.toggleMic()} title={call.micOn ? 'Mute' : 'Unmute'}>
           {call.micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
         </button>
-        {(call.local?.getVideoTracks().length ?? 0) > 0 && (
+        {call.hasVideo && (
           <button className={call.camOn ? 'btn-secondary btn-sm' : 'btn-danger btn-sm'} onClick={() => call.toggleCam()} title={call.camOn ? 'Turn camera off' : 'Turn camera on'}>
             {call.camOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
           </button>
@@ -123,7 +175,7 @@ export function VideoPanel({ call, partnerName, partnerOnline }: { call: VideoCa
           <PhoneOff className="h-4 w-4" /> Leave
         </button>
       </div>
-      {call.error && call.state !== 'failed' && <div className="mt-1.5 text-center text-xs text-amber-300">{call.error}</div>}
+      {call.mediaError && <div className="mt-1.5 text-center text-xs text-amber-300">{call.mediaError}</div>}
     </div>
   );
 }

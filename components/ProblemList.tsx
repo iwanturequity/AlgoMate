@@ -6,6 +6,7 @@ import { CheckCircle2, Search, Shuffle } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { loadProblemIndex, type Difficulty, type ProblemSummary } from '@/lib/problems';
 import { errorText, supabase } from '@/lib/supabase';
+import { preloadEditor } from '@/lib/editor-preload';
 import { DifficultyBadge, EmptyState, ErrorBox, PageLoader } from './ui';
 
 type Status = 'all' | 'solved' | 'unsolved';
@@ -28,6 +29,8 @@ export function ProblemList() {
       .catch((e) => setError(errorText(e)));
   }, []);
   useEffect(load, [load]);
+  // Most visits here end in the editor: fetch it in the background
+  useEffect(() => preloadEditor(), []);
 
   useEffect(() => {
     // remember filters in the URL-less way: restore from session storage

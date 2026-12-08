@@ -9,6 +9,7 @@ import { errorText, supabase } from '@/lib/supabase';
 import { LANGUAGES, type LangId } from '@/lib/languages';
 import { getSavedLanguage, saveLanguage, useNow } from '@/lib/hooks';
 import { formatDuration } from '@/lib/format';
+import { preloadEditor } from '@/lib/editor-preload';
 import { FREE_MATCHES, PRO_PRICE_INR, useMatchAccess } from '@/lib/billing';
 import { FeatureList, GuestUpgradeForm, MatchAllowance, PRO_FEATURES, UpgradeButton } from './Billing';
 import { ErrorBox, PageLoader, Spinner } from './ui';
@@ -37,6 +38,8 @@ export function MatchFinder() {
   const now = useNow(1000);
 
   useEffect(() => setLanguage(getSavedLanguage()), []);
+  // A match opens the shared editor: have it downloaded by then (right away once searching)
+  useEffect(() => preloadEditor({ now: searching }), [searching]);
 
   // People waiting right now (refreshed while idle)
   useEffect(() => {

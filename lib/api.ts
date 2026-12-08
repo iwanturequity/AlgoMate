@@ -43,20 +43,29 @@ export class RunError extends Error {
   }
 }
 
+const RUN_TIMEOUT_MS = 75_000;
+
 export async function runCode(req: RunRequest): Promise<RunResult> {
   const { data } = await supabase().auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new RunError('Please sign in to run code.', 401);
   let res: Response;
+  // The server gives up after 60s; never leave the Run button spinning longer than that
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), RUN_TIMEOUT_MS);
   try {
     res = await fetch('/api/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(req),
+      signal: ctrl.signal,
     });
   } catch {
+    clearTimeout(timer);
+    if (ctrl.signal.aborted) throw new RunError('The code runner took too long to answer. Please try again.', 504);
     throw new RunError('Network problem. Check your connection and try again.');
   }
+  clearTimeout(timer);
   let body: unknown = null;
   try {
     body = await res.json();

@@ -26,11 +26,14 @@ export type RoomEvent =
   | { type: 'rtc'; from: string; data: RtcSignal }
   | { type: 'ended'; by: string; name: string };
 
+// `sid` names the sender's current peer connection and `to` the receiver's, so messages meant
+// for an older connection (before a reconnect) are ignored instead of breaking the new one.
 export type RtcSignal =
   | { kind: 'hello' }
   | { kind: 'bye' }
-  | { kind: 'description'; description: RTCSessionDescriptionInit }
-  | { kind: 'candidate'; candidate: RTCIceCandidateInit };
+  | { kind: 'ping' }
+  | { kind: 'description'; description: RTCSessionDescriptionInit; sid?: string; to?: string }
+  | { kind: 'candidate'; candidate: RTCIceCandidateInit; sid?: string; to?: string };
 
 export interface Peer {
   userId: string;
@@ -47,6 +50,9 @@ export interface SelfInfo {
 }
 
 const SAVE_DELAY_MS = 3000;
+// Events worth delivering late: sent while the connection is down, they go out after reconnecting
+const QUEUED_EVENTS = new Set<RoomEvent['type']>(['chat', 'run-result', 'problem', 'ended']);
+const MAX_OUTBOX = 30;
 
 // Supabase reuses a channel object per topic, so a new connection to the same room must wait
 // until the previous one (e.g. from a quick remount) has fully left the channel.
@@ -65,6 +71,7 @@ export class RoomConnection {
   private destroyed = false;
   private retries = 0;
   private reopenTimer: ReturnType<typeof setTimeout> | null = null;
+  private outbox: RoomEvent[] = [];
   private onVisibility = () => {
     if (document.visibilityState === 'hidden') {
       void this.save();
@@ -179,6 +186,8 @@ export class RoomConnection {
         } catch {
           // presence is best effort
         }
+        // Deliver chat messages and results that were sent while we were offline
+        for (const e of this.outbox.splice(0)) this.broadcast('ev', e);
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         this.setStatus('reconnecting');
         this.scheduleReopen();
@@ -202,6 +211,13 @@ export class RoomConnection {
 
   /** Send an app event to the other people in the room. */
   send(event: RoomEvent): void {
+    if (this.status !== 'connected' || !this.channel) {
+      if (QUEUED_EVENTS.has(event.type)) {
+        this.outbox.push(event);
+        if (this.outbox.length > MAX_OUTBOX) this.outbox.shift();
+      }
+      return;
+    }
     this.broadcast('ev', event);
   }
 

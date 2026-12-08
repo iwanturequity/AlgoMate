@@ -9,6 +9,7 @@ import { VERDICT_LABEL, type Verdict } from '@/lib/api';
 import { langLabel } from '@/lib/languages';
 import { timeAgo } from '@/lib/format';
 import { useMatchAccess } from '@/lib/billing';
+import { preloadEditor } from '@/lib/editor-preload';
 import { PlanCard } from './Billing';
 import { Avatar, DifficultyBadge, EmptyState, ErrorBox, PageLoader, Spinner } from './ui';
 
@@ -50,6 +51,7 @@ export function Dashboard() {
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const { access, reload: reloadAccess } = useMatchAccess(!!user && !isGuest);
+  useEffect(() => preloadEditor(), []);
 
   const load = useCallback(async () => {
     if (!user) return;

@@ -9,6 +9,7 @@ import { starterCode, type LangId } from '@/lib/languages';
 import { runCode, type RunResult } from '@/lib/api';
 import { errorText, supabase } from '@/lib/supabase';
 import { getSavedLanguage, saveLanguage, useMediaQuery } from '@/lib/hooks';
+import { preloadEditor } from '@/lib/editor-preload';
 import { CodeEditor, type CodeEditorHandle } from './CodeEditor';
 import { EditorToolbar } from './EditorToolbar';
 import { ProblemStatement } from './ProblemStatement';
@@ -42,6 +43,9 @@ export function SoloWorkspace({ slug }: { slug: string }) {
   const pendingAfterAuth = useRef<null | (() => void)>(null);
   const userRef = useRef(user);
   userRef.current = user;
+
+  // Start downloading the editor while the problem loads
+  useEffect(() => preloadEditor({ now: true }), []);
 
   const load = useCallback(() => {
     setLoadError(null);

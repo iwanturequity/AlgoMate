@@ -1,6 +1,6 @@
 'use client';
 // Session + profile context. Guests sign in anonymously with a display name; others use an emailed code or a password.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase';
 
@@ -31,26 +31,49 @@ interface AuthValue {
 
 const AuthContext = createContext<AuthValue | null>(null);
 
+/** The fields the app reads from the user. Supabase sends a fresh user object on every tab focus and
+ *  token refresh; keeping the old one when nothing changed avoids re-rendering and refetching the whole app. */
+function sameUser(a: User | null, b: User | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.email === b.email &&
+    a.is_anonymous === b.is_anonymous &&
+    a.new_email === b.new_email &&
+    a.email_confirmed_at === b.email_confirmed_at &&
+    a.user_metadata?.display_name === b.user_metadata?.display_name
+  );
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const configured = isSupabaseConfigured();
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUserState] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(configured);
+  // Whose profile is loaded (or loading), so a late answer for an old account is ignored
+  const profileFor = useRef<string | null>(null);
+
+  const setUser = useCallback((u: User | null) => {
+    setUserState((prev) => (sameUser(prev, u) ? prev : u));
+  }, []);
 
   const loadProfile = useCallback(async (u: User | null) => {
+    profileFor.current = u?.id ?? null;
     if (!u) {
       setProfile(null);
       return;
     }
     const sb = supabase();
     const { data } = await sb.from('profiles').select('id, display_name, avatar_url').eq('id', u.id).maybeSingle();
+    if (profileFor.current !== u.id) return;
     if (data) {
       setProfile(data as Profile);
       return;
     }
     const name = (u.user_metadata?.display_name as string | undefined) ?? null;
     const { data: created } = await sb.rpc('ensure_profile', { p_display_name: name });
-    if (created) setProfile(created as Profile);
+    if (created && profileFor.current === u.id) setProfile(created as Profile);
   }, []);
 
   useEffect(() => {
@@ -67,13 +90,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
       const u = session?.user ?? null;
       setUser(u);
-      if (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'SIGNED_OUT') loadProfile(u).catch(() => {});
+      // SIGNED_IN also fires each time the tab gets focus: reload the profile only for a new account
+      if (event === 'SIGNED_OUT' || event === 'USER_UPDATED' || (event === 'SIGNED_IN' && profileFor.current !== (u?.id ?? null))) {
+        loadProfile(u).catch(() => {});
+      }
     });
     return () => {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, [configured, loadProfile]);
+  }, [configured, loadProfile, setUser]);
 
   const signInAsGuest = useCallback(async (name: string) => {
     const sb = supabase();
@@ -82,9 +108,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
     const { data: p, error: pe } = await sb.rpc('ensure_profile', { p_display_name: display });
     if (pe) throw pe;
+    profileFor.current = data.user?.id ?? null;
     setUser(data.user);
     setProfile(p as Profile);
-  }, []);
+  }, [setUser]);
 
   const signInWithPassword = useCallback(async (email: string, password: string) => {
     const { error } = await supabase().auth.signInWithPassword({ email: email.trim(), password });
@@ -129,7 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await loadProfile(data.user).catch(() => {});
       }
     },
-    [loadProfile],
+    [loadProfile, setUser],
   );
 
   const updateName = useCallback(async (name: string) => {
@@ -147,13 +174,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
     setUser(data.user);
     return { needsConfirmation: !!data.user?.new_email && data.user.email !== email.trim() };
-  }, []);
+  }, [setUser]);
 
   const signOut = useCallback(async () => {
     await supabase().auth.signOut();
+    profileFor.current = null;
     setUser(null);
     setProfile(null);
-  }, []);
+  }, [setUser]);
 
   const value = useMemo<AuthValue>(
     () => ({
