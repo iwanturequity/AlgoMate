@@ -184,6 +184,18 @@ export class VideoCall {
         this.emit();
       }),
     );
+    // A camera held by another app can hand back a track that is already dead: carry on with audio
+    for (const t of stream.getTracks()) {
+      if (t.readyState !== 'ended') continue;
+      if (t.kind === 'video') {
+        stream.removeTrack(t);
+        this.camOn = false;
+        this.mediaError = 'Your camera did not start (another app may be using it). You are on audio only.';
+      } else {
+        this.micOn = false;
+        this.mediaError = 'Your microphone did not start. Leave and start the call again to retry.';
+      }
+    }
     this.createPeer();
     this.lastRebuild = Date.now();
     if (this.peerInCall) {
